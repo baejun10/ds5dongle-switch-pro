@@ -85,6 +85,7 @@ int main(void){
  descriptor_tests();
  struct switch_pro s;uint8_t r[64],d[63]={0},mac[6]={2,3,4,5,6,7};
  switch_pro_init(&s,mac);switch_pro_report(&s,10,r);assert(r[0]==0x30&&ux(r+6)==2048&&uy(r+6)==2048);
+ sub(&s,1,1,r);assert(r[13]==0x81&&r[15]==3);
  switch_pro_simple_report(&s,r);assert(s.mode==0x3f&&r[0]==0x3f&&r[3]==8&&r[4]==0&&r[5]==128);
  assert(switch_pro_usb_announce(&s,r)&&r[0]==0x81&&r[1]==1&&r[4]==7&&r[9]==2);
  assert(!switch_pro_usb_announce(&s,r));
@@ -126,7 +127,8 @@ int main(void){
  d[7]=8;d[0]=0;d[1]=255;d[2]=255;d[3]=0;switch_pro_input(&s,d);switch_pro_report(&s,10,r);assert(ux(r+6)==0&&uy(r+6)==1&&ux(r+9)==4095&&uy(r+9)==4095);
  motion_tests();
  uint8_t spi[16]={1};spi[10]=0x10;spi[11]=0x3d;spi[12]=0x60;spi[15]=18;assert(switch_pro_output(&s,spi,16,0,r)==64&&r[13]==0x90);assert(r[20]==0xff&&r[21]==0xf7&&r[22]==0x7f);
- spi[15]=30;switch_pro_output(&s,spi,16,0,r);assert(r[13]==0);for(unsigned len=0;len<16;len++)switch_pro_output(&s,spi,len,0,r);
+ spi[15]=44;assert(switch_pro_output(&s,spi,16,0,r)==64&&r[13]==0x90&&r[19]==44);
+ spi[15]=45;switch_pro_output(&s,spi,16,0,r);assert(r[13]==0);for(unsigned len=0;len<16;len++)switch_pro_output(&s,spi,len,0,r);
  sub(&s,0x48,1,r);assert(s.vibration);
  uint8_t rum[10]={0x10,0,0,0x89,0x40,0x50,0,1,0x40,0x40};assert(switch_pro_output(&s,rum,10,100,r)==0);
  assert(fabsf(s.motor[0].hz[0]-320)<.01f&&fabsf(s.motor[0].hz[1]-160)<.01f);

@@ -1,4 +1,4 @@
-import {fields,decode,encode,featurePayload,supportsConfig,decodeStatus,decodeMotionStatus} from './config.js';
+import {fields,decode,encode,featurePayload,supportsConfig,decodeStatus,decodeMotionStatus,decodeHostTrace} from './config.js';
 import {mountUpdates} from './updates.js';
 
 const $=id=>document.getElementById(id);
@@ -320,7 +320,14 @@ $('import').onchange=e=>run(async()=>{
   if(json.format!=='ds5-local-v1'||!Array.isArray(json.bytes)||json.bytes.some(x=>!Number.isInteger(x)||x<0||x>255))throw Error('无效的配置文件');
   showConfig(encode(original,decode(new Uint8Array(json.bytes))));announce('配置已载入表单','点击「保存并应用」后才会写入接收器。');
 });
-$('diagnostic-export').onclick=()=>download('ds5-diagnostics.json',{app:'alpha.17',time:new Date().toISOString(),firmware,usb:device?{vendorId:device.vendorId,productId:device.productId,productName:device.productName}:null,config:original?decode(original):null,diagnostic,motionDiagnostic,events});
+$('diagnostic-export').onclick=()=>run(async()=>{
+  let previousHostSession=null,hostTraceError=null;
+  if(device?.opened&&[3,4,6].includes(activeMode())&&Number(/\br(\d+)\b/.exec(firmware)?.[1])>=18){
+    try{previousHostSession=decodeHostTrace(await receive(0xfc));}
+    catch(error){hostTraceError=String(error);}
+  }
+  download('ds5-diagnostics.json',{app:'alpha.18',time:new Date().toISOString(),firmware,usb:device?{vendorId:device.vendorId,productId:device.productId,productName:device.productName}:null,config:original?decode(original):null,diagnostic,motionDiagnostic,previousHostSession,hostTraceError,events});
+});
 
 $('readmap').onclick=()=>run(async()=>{
   await send(0xfb,new Uint8Array([3,Number($('profile').value)]));

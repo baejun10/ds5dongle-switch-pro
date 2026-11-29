@@ -1,4 +1,14 @@
 // Byte offsets come from the packed config_body in src/config.h (version 2).
+export function decodeHostTrace(bytes) {
+  if(bytes.length!==63||bytes[0]!==0xc8||bytes[1]!==1)return null;
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  return {mode:bytes[2],commandCount:bytes[3],configured:!!(bytes[4]&1),connected:!!bytes[5],
+    reportMode:bytes[6],streaming:!!bytes[7],hostPackets:view.getUint32(8,true),
+    inputSubmitted:view.getUint32(12,true),replies:view.getUint32(16,true),
+    sensorSamples:view.getUint32(20,true),
+    recentCommands:Array.from({length:Math.min(bytes[3],8)},(_,i)=>Array.from(bytes.slice(24+i*3,27+i*3))),
+    lastInput:Array.from(bytes.slice(48,58)),uptimeMs:view.getUint32(58,true)};
+}
 export const fields = [
  ['haptics_gain','触觉强度',1,1,2,.05,'float'],
  ['controller_mode','USB 输出模式',12,0,6,1,['DualSense','DualSense Edge','自动识别 DS / Edge','Switch Pro','Switch Pro + USB 麦克风（实验）','Xbox 360 / XInput','Switch 2 Pro（实验，无耳麦音频）']],

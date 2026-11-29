@@ -170,11 +170,14 @@ unsigned pro2_command(struct pro2_state *s, const uint8_t *p, unsigned len, uint
     }
     if(cmd==3) {
         if(sub==10) { if(p[8]!=5 && p[8]!=9) return 0;s->mode=p[8];s->streaming=true; }
-        if(sub==3 || sub==13) { s->streaming=p[8]!=0;reply[8]=1;return 12; }
+        /* Init USB / enable HID are actions, not boolean setters. Native
+         * console requests may carry zero-filled initialization data. */
+        if(sub==3 || sub==13) { s->streaming=true;reply[8]=1;return 12; }
         return 8;
     }
     if(cmd==0x0c) {
-        reply[4]=0x10;reply[5]=0x78;
+        /* USB uses 00 F8. 10 78 is the Bluetooth acknowledgement form,
+         * not the console's USB feature-configuration response. */
         uint8_t flags=p[8]&0x27;
         if(sub==1) { /* Buttons, sticks, IMU, classic rumble fallback; no mouse. */
             reply[12]=(flags&1)?7:0;reply[13]=(flags&2)?7:0;
@@ -202,6 +205,11 @@ unsigned pro2_command(struct pro2_state *s, const uint8_t *p, unsigned len, uint
     }
     if(cmd==7) return 9;
     if(cmd==0x16) return 32;
+    if(cmd==0x18 && sub==1) {
+        const uint8_t parameters[8]={0,0,0x40,0xf0,0,0,0x60,0};
+        memcpy(reply+8,parameters,sizeof(parameters));return 16;
+    }
+    if(cmd==0x18 && sub==3 && len>=9) { reply[8]=p[8];return 9; }
     if(cmd==0x10 && sub==1) { memcpy(reply+8,firmware_info,12);return 20; }
     if(cmd==0x0b && (sub==3 || sub==4)) {
         static const uint8_t battery[2][4]={{0xa5,0x0e,0,0},{0x34,0,0x83,0}};
@@ -318,7 +326,7 @@ static const uint8_t hid[]={
     /* Local configuration is a separate top-level collection. */
     6,0,0xff,9,1,0xa1,1,0x15,0,0x26,255,0,0x75,8,0x95,63,
     0x85,0xf6,9,1,0xb1,2,0x85,0xf7,9,2,0xb1,2,0x85,0xf8,9,3,0xb1,2,
-    0x85,0xf9,9,4,0xb1,2,0x85,0xfa,9,6,0xb1,2,
+    0x85,0xf9,9,4,0xb1,2,0x85,0xfa,9,6,0xb1,2,0x85,0xfc,9,7,0xb1,2,
     0x85,0xfb,9,5,0x95,127,0xb1,2,0xc0
 };
 static const uint8_t config[]={

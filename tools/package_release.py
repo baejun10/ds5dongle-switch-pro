@@ -56,6 +56,7 @@ def main():
     common['COMPATIBILITY_CN.md'] = (ROOT / 'docs/COMPATIBILITY_CN.md').read_bytes()
     common['NS2_CONSOLE_RESEARCH_CN.md'] = (ROOT / 'docs/NS2_CONSOLE_RESEARCH_CN.md').read_bytes()
     common['PRO2_FEATURES_CN.md'] = (ROOT / 'docs/PRO2_FEATURES_CN.md').read_bytes()
+    common['CONSOLE_R18_CN.md'] = (ROOT / 'docs/CONSOLE_R18_CN.md').read_bytes()
     common['UPDATES_CN.md'] = (ROOT / 'docs/UPDATES_CN.md').read_bytes()
     common['alipay-donate.jpg'] = (ROOT / 'web/assets/alipay-donate.jpg').read_bytes()
     revision = re.search(r'Pro-dev1 (r\d+)', (ROOT / 'src/usb_gamepad.c').read_text(encoding='utf-8')).group(1)

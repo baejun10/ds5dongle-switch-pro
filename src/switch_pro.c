@@ -212,18 +212,21 @@ unsigned switch_pro_output(struct switch_pro *s, const uint8_t *p, unsigned len,
     reply[0] = 0x21; reply[13] = 0x80; reply[14] = p[10];
     switch (p[10]) {
     case 0x00: reply[15] = 3; break;
+    case 0x01:
+        if(len<12) { reply[13]=0;break; }
+        reply[13]=0x81;reply[15]=3;break;
     case 0x02:
         reply[13] = 0x82; reply[15] = 3; reply[16] = 0x48;
         reply[17] = 3; reply[18] = 2;
         memcpy(reply + 19, s->mac, 6); reply[25] = 1; reply[26] = 1; break;
     case 0x03:
         if (len < 12 || (p[11] != 0x30 && p[11] != 0x3f)) reply[13] = 0;
-        else { s->mode = p[11];s->mode_selected=true;s->usb_stream=true; }
+        else { s->mode = p[11];s->mode_selected=true;s->usb_stream=true;reply[15]=p[11]; }
         break;
     case 0x04: reply[13] = 0x83; break;
     case 0x08: case 0x22: case 0x38: break;
     case 0x10: {
-        if (len < 16 || p[15] > 29) { reply[13] = 0; break; }
+        if (len < 16 || p[15] > 44) { reply[13] = 0; break; }
         uint32_t a = (uint32_t)p[11] | (uint32_t)p[12]<<8 |
                      (uint32_t)p[13]<<16 | (uint32_t)p[14]<<24;
         reply[13] = 0x90; memcpy(reply + 15, p + 11, 5);

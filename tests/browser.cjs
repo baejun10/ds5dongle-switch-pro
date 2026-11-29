@@ -16,7 +16,8 @@ const assert=require('node:assert/strict');
        if(window.failReport===id)throw Error('fixture read failed');
        let data;
        if(id===0xf7)data=new Uint8Array([id,...cfg]);
-       if(id===0xf8)data=new Uint8Array([id,...new TextEncoder().encode(window.legacyFirmware?'TEST Pro-dev1':'TEST Pro-dev1 r14')]);
+       if(id===0xf8)data=new Uint8Array([id,...new TextEncoder().encode(window.legacyFirmware?'TEST Pro-dev1':window.traceFirmware?'TEST Pro-dev1 r18':'TEST Pro-dev1 r14')]);
+       if(id===0xfc){data=new Uint8Array(64);data[0]=id;data.set([0xc8,1,6,1,1,1,9,1],1);data.set([3,0x91,10],25);}
        if(id===0xf9){data=new Uint8Array(64);data[0]=id;data[1]=210;data[12]=window.fixtureBattery??80;data[14]=0xd5;data[15]=2;data[16]=activeMode;data[17]=1;data[18]=[3,4].includes(activeMode)?0x30:activeMode===6?9:activeMode===5?0:1;data[19]=1;data[32]=data[33]=data[34]=data[35]=128;data[39]=8;data[52]=window.noXbox?7:window.noPro2?31:window.noMotion?63:127;data[53]=saveStatus;data[54]=0xd9;data[55]=8;data[56]=60;data[58]=1;data[62]=7;data[63]=1;}
        if(id===0xfa){
          data=new Uint8Array(64);data[0]=id;data[1]=0xa8;data[2]=1;
@@ -180,6 +181,16 @@ const assert=require('node:assert/strict');
  await page.screenshot({path:'build-tests/xbox-config.png',fullPage:true});
  await page.locator('[data-view="diagnostics"]').click();
  assert.equal(await page.locator('#hd-left').isDisabled(),true,'Pro2 must not pretend to offer HD Rumble 2 testing');
+ await page.evaluate(()=>{window.traceFirmware=true;});
+ await page.getByRole('button',{name:'重新读取',exact:true}).click();
+ await page.waitForFunction(()=>!document.getElementById('save').disabled);
+ const downloaded=page.waitForEvent('download');
+ await page.locator('#diagnostic-export').click();
+ const exported=JSON.parse(require('node:fs').readFileSync(await (await downloaded).path(),'utf8'));
+ assert.equal(exported.previousHostSession.mode,6);
+ assert.deepEqual(exported.previousHostSession.recentCommands,[[3,0x91,10]]);
+ assert.equal(exported.hostTraceError,null);
+ await page.evaluate(()=>{window.traceFirmware=false;});
  await page.locator('[data-view="overview"]').click();
  await page.locator('[data-mode="2"]').click();
  await page.getByRole('button',{name:'保存并应用',exact:true}).click();

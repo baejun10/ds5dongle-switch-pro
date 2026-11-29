@@ -67,6 +67,10 @@ int main(void)
     struct pro2_state s;struct switch_pro in;uint8_t reply[PRO2_REPLY_MAX],report[64];
     const uint8_t mac[6]={2,3,4,5,6,7};switch_pro_init(&in,mac);pro2_init(&s);
     assert(s.mode==9 && s.streaming);
+    s.streaming=false;
+    assert(command(&s,3,3,0,reply)==12&&s.streaming&&reply[8]==1);
+    { uint8_t init[16]={3,0x91,0,13,0,8};s.streaming=false;
+      assert(pro2_command(&s,init,sizeof(init),reply)==12&&s.streaming); }
     /* Console EP0 requests precede bulk commands. The captured OUT request
      * carries wValue=0x0276; treating every nonzero value as invalid stalls it. */
     {
@@ -106,6 +110,16 @@ int main(void)
         assert(command(&s,0x16,1,0,reply)==32);
         assert(command(&s,0x11,1,0,reply)==12&&reply[8]==3);
         assert(command(&s,0x11,3,0,reply)==37);
+        assert(command(&s,0x0c,4,0x27,reply)==12);
+        /* USB capture: every feature reply uses 00 F8, never BT's 10 78. */
+        for(unsigned sub=1;sub<=5;sub++) {
+            assert(command(&s,0x0c,(uint8_t)sub,0x27,reply));
+            assert(reply[4]==0&&reply[5]==0xf8);
+        }
+        assert(pro2_command(&s,configure,16,reply)==48&&reply[4]==0&&reply[5]==0xf8);
+        assert(command(&s,0x18,1,0,reply)==16&&reply[10]==0x40&&reply[11]==0xf0&&reply[14]==0x60);
+        assert(command(&s,0x18,3,7,reply)==9&&reply[8]==7);
+        assert(command(&s,0x0c,2,0x27,reply)==12);
         assert(command(&s,0x0c,4,0x27,reply)==12);
         assert(command(&s,0x0c,3,4,reply)==12&&s.mask==0x23&&s.features==0x23);
         assert(command(&s,0x0c,4,4,reply)==12&&s.features==0x23);

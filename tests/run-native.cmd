@@ -11,6 +11,10 @@ if exist "C:\BuildTools\Common7\Tools\VsDevCmd.bat" (
 )
 if errorlevel 1 exit /b 1
 :compile
+cl /nologo /W4 /WX /std:c11 /Isrc tests\host_trace_test.c /Fo:build-tests\ /Fe:build-tests\host_trace_test.exe
+if errorlevel 1 exit /b 1
+build-tests\host_trace_test.exe
+if errorlevel 1 exit /b 1
 cl /nologo /W4 /WX /std:c11 /Isrc tests\firmware_update_test.c src\firmware_update.c /Fo:build-tests\ /Fe:build-tests\firmware_update_test.exe
 if errorlevel 1 exit /b 1
 build-tests\firmware_update_test.exe

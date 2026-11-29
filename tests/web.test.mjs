@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fields,decode,encode,featurePayload,supportsConfig,decodeStatus,decodeMotionStatus} from '../web/config.js';
+import {fields,decode,encode,featurePayload,supportsConfig,decodeStatus,decodeMotionStatus,decodeHostTrace} from '../web/config.js';
+test('persisted host diagnostics decode sliced reports and reject missing records',()=>{
+ const storage=new Uint8Array(70),bytes=storage.subarray(4,67);bytes.set([0xc8,1,6,2,1,1,9,1]);
+ const v=new DataView(bytes.buffer,bytes.byteOffset,63);v.setUint32(12,1234,true);v.setUint32(58,30000,true);
+ bytes.set([3,0x91,10,0x15,0x91,3],24);
+ const trace=decodeHostTrace(bytes);assert.equal(trace.mode,6);assert.equal(trace.inputSubmitted,1234);
+ assert.equal(trace.uptimeMs,30000);assert.deepEqual(trace.recentCommands,[[3,0x91,10],[0x15,0x91,3]]);
+ assert.equal(decodeHostTrace(new Uint8Array(63)),null);assert.equal(decodeHostTrace(bytes.subarray(1)),null);
+});
 function config(){const bytes=new Uint8Array(63);bytes[0]=2;for(const [,,offset,min] of fields)bytes[offset]=min;new DataView(bytes.buffer).setFloat32(1,1,true);bytes[20]=1;bytes[50]=137;return bytes;}
 test('packed config preserves unknown fields, dse_detected and tail',()=>{const bytes=config();const values=decode(bytes);values.controller_mode=3;values.haptics_gain=1.75;const encoded=encode(bytes,values);assert.equal(encoded[12],3);assert.equal(encoded[20],1);assert.equal(encoded[50],137);assert.equal(decode(encoded).haptics_gain,1.75);assert.equal(bytes[12],0);});
 test('reject unsupported layouts and unsafe numeric writes',()=>{assert.throws(()=>decode(new Uint8Array(29)));assert.throws(()=>decode(new Uint8Array([2])));const bytes=config();for(const v of [NaN,Infinity,7,-1,1.5])assert.throws(()=>encode(bytes,{...decode(bytes),controller_mode:v}));assert.equal(encode(bytes,{...decode(bytes),controller_mode:4})[12],4);assert.equal(encode(bytes,{...decode(bytes),controller_mode:5})[12],5);assert.equal(encode(bytes,{...decode(bytes),controller_mode:6})[12],6);});

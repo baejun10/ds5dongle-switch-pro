@@ -27,6 +27,10 @@
 #include "pro2.h"
 #include "switch_test.h"
 #include "firmware_update.h"
+#include "host_trace.h"
+
+static struct host_trace host_trace;
+static uint8_t saved_host_trace[HOST_TRACE_SIZE];
 
 /* Latched at enumeration: changing saved settings requires a reboot. */
 static bool current_switch_mode;
@@ -47,6 +51,10 @@ extern int bt_settings_get_bin(const char *key,uint8_t *data,size_t expected,siz
 static int pro2_vendor_request(uint8_t busid, struct usb_setup_packet *setup, uint8_t **data, uint32_t *len)
 {
     (void)busid;
+    if(current_pro2_mode) {
+        const uint8_t command[4]={0xee,setup->bmRequestType,0,setup->bRequest};
+        host_trace_command(&host_trace,command,sizeof(command));
+    }
     if(!current_pro2_mode || !pro2_control(&pro2,setup->bmRequestType,setup->bRequest,
             setup->wValue,setup->wIndex,setup->wLength,pro2_control_reply,len)) return -1;
     *data=pro2_control_reply;return 0;
@@ -129,6 +137,7 @@ static void pro_receive_isr(const uint8_t *data, uint32_t len)
     memcpy(item.bytes, data, len); item.len = len;
     item.generation = pro_generation;
     ++pro_output_count;
+    host_trace_command(&host_trace,data,len);
     if(len>=10 && data[0]==0x10) { ++host_rumble_packets;host_rumble_ms=(uint32_t)(bflb_mtimer_get_time_us()/1000); }
     xQueueSendFromISR(pro_output_queue, &item, NULL);
 }
@@ -146,7 +155,8 @@ static void pro2_bulk_try_send(void)
 {
     if (!usb_configured || pro2_bulk_busy || pro2_reply_offset>=pro2_reply_len) return;
     unsigned n=pro2_reply_len-pro2_reply_offset;
-    if(n>64) n=64;
+    /* Submit the complete USB transfer. At HS, splitting an 80/96-byte
+     * reply at 64 emits a short packet and prematurely ends the host read. */
     pro2_bulk_busy=true;
     if(usbd_ep_start_write(0,PRO2_BULK_IN,pro2_bulk_reply+pro2_reply_offset,n)<0) pro2_bulk_busy=false;
 }
@@ -909,6 +919,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
     switch (event) {
     case USBD_EVENT_CONFIGURED:
         usb_configured = true;
+        host_trace.bytes[4]|=1;
         ep_in_busy = false;
         kbd_ep_busy = false;
         if (current_switch_mode || current_xbox_mode || current_pro2_mode)
@@ -1010,6 +1021,24 @@ void usb_gamepad_process_deferred(void)
 {
     if(firmware_update_process()) { usb_gamepad_reboot();return; }
     if(firmware_update_busy())return;
+    if((current_switch_mode || current_pro2_mode) && usb_configured && host_trace.bytes[3] &&
+       host_trace_due(&host_trace,(uint32_t)(bflb_mtimer_get_time_us()/1000))) {
+        uint8_t snapshot[HOST_TRACE_SIZE];
+        taskENTER_CRITICAL();
+        host_trace.bytes[5]=bt_hid_host_get_state()==BT_HID_STATE_CONNECTED;
+        host_trace.bytes[6]=current_pro2_mode?pro2.mode:pro.mode;
+        host_trace.bytes[7]=current_pro2_mode?pro2.streaming:pro.usb_stream;
+        ds5_write_le32(host_trace.bytes+8,pro_output_count);
+        ds5_write_le32(host_trace.bytes+12,input_sent_count);
+        ds5_write_le32(host_trace.bytes+16,pro_reply_count);
+        ds5_write_le32(host_trace.bytes+20,sensor_samples);
+        memcpy(host_trace.bytes+48,pro.ds,10);
+        ds5_write_le32(host_trace.bytes+58,(uint32_t)(bflb_mtimer_get_time_us()/1000)-host_trace.started);
+        memcpy(snapshot,host_trace.bytes,sizeof(snapshot));++host_trace.saves;
+        taskEXIT_CRITICAL();
+        if(!bt_settings_set_bin("host_trace",snapshot,sizeof(snapshot)))
+            memcpy(saved_host_trace,snapshot,sizeof(snapshot));
+    }
     if(local_test_pending) {
         uint8_t pattern;uint16_t duration;uint32_t generation;
         taskENTER_CRITICAL();pattern=local_test_pattern;duration=local_test_duration;
@@ -1144,6 +1173,10 @@ int usb_gamepad_init(usb_gamepad_output_cb_t output_cb)
     current_xbox_mode = current_usb_mode == XBOX_MODE;
     current_pro2_mode = current_usb_mode == PRO2_MODE;
     current_switch_mic = config_controller_mode() == 4;
+    host_trace_init(&host_trace,current_usb_mode,(uint32_t)(bflb_mtimer_get_time_us()/1000));
+    size_t trace_size=0;
+    if(bt_settings_get_bin("host_trace",saved_host_trace,sizeof(saved_host_trace),&trace_size) ||
+       trace_size!=sizeof(saved_host_trace))memset(saved_host_trace,0,sizeof(saved_host_trace));
     if (current_switch_mode || current_pro2_mode) {
         uint8_t chip[8]; bflb_efuse_get_chipid(chip);
         memcpy(pro_mac, chip, 6); pro_mac[0] = (pro_mac[0] | 2) & 0xfe;
@@ -1470,7 +1503,7 @@ static uint8_t kbd_idle_report[USB_KBD_EP_MPS];
 
 static bool is_dongle_cmd(uint8_t report_id)
 {
-    return report_id >= 0xF6 && report_id <= 0xFB;
+    return report_id >= 0xF6 && report_id <= 0xFC;
 }
 
 /*
@@ -1579,6 +1612,7 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
 
     /* Dongle config reports 0xF6-0xF9 */
     if (is_dongle_cmd(report_id)) {
+        host_trace.pc=1;
         feature_resp_buf[0] = report_id;
 
         if (report_id == 0xF7) {
@@ -1591,10 +1625,10 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             *len  = 1 + cfg_len;
             LOG_INF("[USB] GET_REPORT(0xF7) → config %u bytes\n", cfg_len);
         } else if (report_id == 0xF8) {
-            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r17");
+            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r18");
             if (ver_len > FEATURE_DATA_MAX)
                 ver_len = FEATURE_DATA_MAX;
-            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r17", ver_len);
+            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r18", ver_len);
             *data = feature_resp_buf;
             *len  = 1 + ver_len;
             LOG_INF("[USB] GET_REPORT(0xF8) → firmware version\n");
@@ -1677,6 +1711,9 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             ds5_write_le32(p+45,audio_haptic_packets_failed());ds5_write_le32(p+49,sensor_samples);
             ds5_write_le32(p+53,local_test_requests);ds5_write_le32(p+57,pro_output_count);
             uint16_t remain=(uint16_t)switch_test_remaining(&local_test,now);p[61]=(uint8_t)remain;p[62]=(uint8_t)(remain>>8);
+            *data=feature_resp_buf;*len=64;
+        } else if (report_id == 0xFC) {
+            memcpy(feature_resp_buf+1,saved_host_trace,HOST_TRACE_SIZE);
             *data=feature_resp_buf;*len=64;
         } else if (report_id == 0xFB) {
             feature_resp_buf[0] = 0xFB;
