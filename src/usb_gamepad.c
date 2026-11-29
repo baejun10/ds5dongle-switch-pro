@@ -857,6 +857,7 @@ static void update_reboot(void)
     GLB_SW_System_Reset();
 }
 
+ATTR_TCM_SECTION
 void usb_gamepad_process_deferred(void)
 {
     if(firmware_update_process()) { update_reboot();return; }
