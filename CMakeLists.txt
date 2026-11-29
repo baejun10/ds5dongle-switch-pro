@@ -33,6 +33,8 @@ target_sources(app PRIVATE
     src/state_mgr.c
     src/config.c
     src/dse.c
+    src/firmware_update.c
+    src/firmware_update_port.c
     src/remap.c
 )
 
