@@ -2,6 +2,54 @@
 #define BATTERY_LIGHT_H
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
+
+/* A queued output is not a controller acknowledgement. Repeat lightbar
+ * takeover across startup, then keep ordinary color refreshes inexpensive. */
+struct controller_light_refresh {
+    uint32_t connection, started_ms, attempt_ms, sent_ms;
+    uint8_t lights[4], recovery_step;
+    bool attempted, sent;
+};
+
+enum controller_light_update { LIGHT_UPDATE_NONE, LIGHT_UPDATE_COLOR, LIGHT_UPDATE_SETUP };
+
+static inline enum controller_light_update controller_light_refresh_due(
+    struct controller_light_refresh *s, uint32_t connection, uint32_t now,
+    const uint8_t lights[4])
+{
+    static const uint32_t recovery_ms[] = {0, 1000, 2000, 4000, 8000};
+    if(s->connection!=connection) {
+        memset(s,0,sizeof(*s));
+        s->connection=connection;
+        s->started_ms=now;
+    }
+    if(s->attempted && (uint32_t)(now-s->attempt_ms)<1000)return LIGHT_UPDATE_NONE;
+    enum controller_light_update update=LIGHT_UPDATE_NONE;
+    if(s->recovery_step<5 && (uint32_t)(now-s->started_ms)>=recovery_ms[s->recovery_step])
+        update=LIGHT_UPDATE_SETUP;
+    else if(!s->sent || memcmp(lights,s->lights,4) || (uint32_t)(now-s->sent_ms)>=5000)
+        update=LIGHT_UPDATE_COLOR;
+    if(update!=LIGHT_UPDATE_NONE) { s->attempted=true;s->attempt_ms=now; }
+    return update;
+}
+
+static inline void controller_light_refresh_sent(struct controller_light_refresh *s,
+    uint32_t now, const uint8_t lights[4], enum controller_light_update update)
+{
+    memcpy(s->lights,lights,4);
+    s->sent=true;s->sent_ms=now;
+    if(update==LIGHT_UPDATE_SETUP && s->recovery_step<5)++s->recovery_step;
+}
+
+/* Dedicated LED-only recovery: same FadeOut/Bright takeover as the primer,
+ * without replaying volume, triggers or rumble into an active game. */
+static inline void controller_light_setup(uint8_t data[47])
+{
+    data[38]|=0x03;
+    data[41]=0x02;
+    data[42]=0;
+}
 
 /* DualSense PowerState is an enum, not independent charging/full bits.
  * Error/unknown states and reserved levels must never become a false 100%. */

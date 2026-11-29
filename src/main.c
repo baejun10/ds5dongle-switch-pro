@@ -58,6 +58,7 @@ static volatile bool ds5_connected = false;
 static volatile bool ever_connected = false;
 static volatile bool battery_low = false;
 static volatile bool bt_init_done = false;
+static volatile uint32_t light_connection = 0;
 
 static volatile uint8_t cached_battery_level = 0xFF;
 static volatile uint8_t cached_battery_state = 0;
@@ -472,6 +473,7 @@ static void on_hid_state(enum bt_hid_host_state state)
             send_led_primer();
         }
 
+        ++light_connection;
         ds5_connected = true;
         ever_connected = true;
         battery_low = false;
@@ -849,23 +851,21 @@ static void bt_task(void *arg)
         }
 
         if (ds5_connected) {
-            /* Refresh on mode/battery changes, or every five seconds in case
-             * a congested output queue dropped the prior LED-only packet.
-             * Runs in the existing BT output task, not the input callback. */
-            static uint8_t last_lights[4];
-            static uint64_t last_light_us;
-            static uint64_t last_light_attempt_us;
-            uint64_t light_now=bflb_mtimer_get_time_us();
+            /* Repeat takeover after every connection even with no host output.
+             * Color-only writes cannot recover a missed startup primer. */
+            static struct controller_light_refresh lights;
+            uint32_t light_now=(uint32_t)(bflb_mtimer_get_time_us()/1000);
             uint8_t payload[DS5_USB_OUTPUT_PAYLOAD_LEN]={0},packet[DS5_BT_OUTPUT_REPORT_SIZE];
             controller_lights_apply(payload,sizeof(payload),usb_gamepad_current_mode(),
                                     cached_battery_level,cached_battery_state);
-            if((!last_light_attempt_us || light_now-last_light_attempt_us>=1000000ULL) &&
-               (!last_light_us || memcmp(payload+43,last_lights,4) || light_now-last_light_us>=5000000ULL)) {
-                last_light_attempt_us=light_now;
+            enum controller_light_update update=controller_light_refresh_due(
+                &lights,light_connection,light_now,payload+43);
+            if(update!=LIGHT_UPDATE_NONE) {
+                if(update==LIGHT_UPDATE_SETUP)controller_light_setup(payload);
                 build_bt_output(payload,sizeof(payload),output_seq,packet);
                 output_seq=(output_seq+1)&15;
                 int result=bt_hid_host_send_output(packet,sizeof(packet));
-                if(!result) { memcpy(last_lights,payload+43,4);last_light_us=light_now; }
+                if(!result)controller_light_refresh_sent(&lights,light_now,payload+43,update);
             }
             /* Push UAC volume/mute changes to controller immediately */
             if (state_mgr_vol_dirty()) {
@@ -1122,8 +1122,10 @@ static void usb_task(void *arg)
         usb_gamepad_process_deferred();
 
         if (primer_resend_us && ds5_connected &&
-            stealth_primer_countdown == 0 &&
             (bflb_mtimer_get_time_us() - primer_resend_us) > PRIMER_RESEND_DELAY_US) {
+            /* Quiet hosts may never send five frames. Bound the hold so
+             * initialization still finishes without a running game. */
+            stealth_primer_countdown = 0;
             primer_resend_us = 0;
             send_led_primer();
         }

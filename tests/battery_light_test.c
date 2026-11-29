@@ -2,8 +2,52 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+static void reconnect_lights_test(void)
+{
+    struct controller_light_refresh s={0};
+    uint8_t lights[4]={21,0,180,0};
+    const uint32_t times[]={100,1100,2100,4100,8100};
+    for(unsigned i=0;i<5;i++) {
+        assert(controller_light_refresh_due(&s,1,times[i],lights)==LIGHT_UPDATE_SETUP);
+        controller_light_refresh_sent(&s,times[i],lights,LIGHT_UPDATE_SETUP);
+        assert(controller_light_refresh_due(&s,1,times[i]+999,lights)==LIGHT_UPDATE_NONE);
+    }
+    assert(controller_light_refresh_due(&s,1,13100,lights)==LIGHT_UPDATE_COLOR);
+    controller_light_refresh_sent(&s,13100,lights,LIGHT_UPDATE_COLOR);
+    /* Reconnect with identical mode/battery immediately restarts takeover. */
+    assert(controller_light_refresh_due(&s,2,13101,lights)==LIGHT_UPDATE_SETUP);
+    /* Failed send must retry, without flooding the output queue. */
+    assert(controller_light_refresh_due(&s,2,14100,lights)==LIGHT_UPDATE_NONE);
+    assert(controller_light_refresh_due(&s,2,14101,lights)==LIGHT_UPDATE_SETUP);
+    assert(s.recovery_step==0);
+    controller_light_refresh_sent(&s,14101,lights,LIGHT_UPDATE_SETUP);
+    lights[0]=31;
+    assert(controller_light_refresh_due(&s,2,15101,lights)==LIGHT_UPDATE_SETUP);
+    controller_light_refresh_sent(&s,15101,lights,LIGHT_UPDATE_SETUP);
+    /* Millisecond counter wrap must preserve rate limiting and retry timing. */
+    assert(controller_light_refresh_due(&s,3,UINT32_MAX-500,lights)==LIGHT_UPDATE_SETUP);
+    controller_light_refresh_sent(&s,UINT32_MAX-500,lights,LIGHT_UPDATE_SETUP);
+    assert(controller_light_refresh_due(&s,3,498,lights)==LIGHT_UPDATE_NONE);
+    assert(controller_light_refresh_due(&s,3,499,lights)==LIGHT_UPDATE_SETUP);
+
+    /* Recovery carries takeover and color/battery in a single packet, with
+     * no volume, trigger or motor enable flags. Normal updates omit setup. */
+    uint8_t payload[47]={0};
+    assert(controller_lights_apply(payload,sizeof(payload),3,60,0));
+    controller_light_setup(payload);
+    assert(payload[0]==0 && payload[1]==0x14 && payload[38]==3);
+    assert(payload[41]==2 && payload[42]==0 && payload[43]==21);
+    assert(payload[44]==0 && payload[45]==180 && payload[46]==0);
+    for(unsigned i=2;i<38;i++)assert(payload[i]==0);
+    memset(payload,0,sizeof(payload));
+    assert(controller_lights_apply(payload,sizeof(payload),3,60,0));
+    assert(payload[38]==0 && payload[41]==0);
+}
+
 int main(void)
 {
+    reconnect_lights_test();
     assert(battery_percent(0x00)==0);
     assert(battery_percent(0x0a)==100);
     assert(battery_percent(0x15)==50);
