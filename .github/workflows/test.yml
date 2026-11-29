@@ -18,6 +18,7 @@ jobs:
         run: |
           .\tests\launcher.test.ps1
           python tests/server.test.py
+          python tests/updater.test.py
   protocol-and-web:
     runs-on: ubuntu-latest
     steps:
@@ -29,6 +30,8 @@ jobs:
       - name: Native protocol tests with sanitizers
         run: |
           mkdir -p build-tests
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/firmware_update_test.c src/firmware_update.c -o build-tests/firmware-update-test
+          ./build-tests/firmware-update-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/bond_reconnect_test.c -o build-tests/bond-reconnect-test
           ./build-tests/bond-reconnect-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/mode_shortcut_test.c -o build-tests/mode-shortcut-test
@@ -50,11 +53,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: python3 tests/server.test.py
+      - run: python3 tests/updater.test.py
       - run: npx playwright install --with-deps chromium
       - name: Browser regression with simulated WebHID
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 --directory web >build-tests/http.log 2>&1 &
           node tests/browser.cjs
+          node tests/update-browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

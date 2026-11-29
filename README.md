@@ -10,7 +10,7 @@
 
 从 [Releases](https://github.com/infinitytom/ds5dongle-switch-pro/releases) 下载：
 
-**最新：alpha.15 / r15（重连灯光恢复）**。针对偶尔重连后只有默认蓝光、缺少模式色和电量的问题，每次连接后分次补发灯光接管指令，主机没有输出时也能完成初始化。下方五颗白灯显示电量，两侧灯条颜色显示模式。保留 r14 的模式切换、主动回连与超时恢复。软件测试及编译通过；r15 尚未刷写，重连灯光效果仍待实机验收。
+**最新：alpha.16 / r16（自动检查与 USB 升级）**。配置工具打开时自动检查 GitHub Release 并提示，确认后可升级固件、配置工具或两者。旧固件首次需手动刷入 r16，此后可使用「软件更新」升级。保留 r15 的重连灯光恢复、模式切换与主动回连；软件验证通过，真实刷写、启动切换和断电恢复仍待实机验收。参见 [更新说明](docs/UPDATES_CN.md)。
 
 - `ds5dongle-switch-pro-lctech616-fs-*.zip`：LCTech BL616 Full-Speed 实验固件、boot2、分区文件、刷机说明与校验值。
 - `ds5dongle-local-config-*.zip`：电脑离线配置工具，包含赞赏码，不依赖在线配置网站。

@@ -26,6 +26,7 @@
 #include "xbox.h"
 #include "pro2.h"
 #include "switch_test.h"
+#include "firmware_update.h"
 
 /* Latched at enumeration: changing saved settings requires a reboot. */
 static bool current_switch_mode;
@@ -1007,6 +1008,8 @@ void usb_gamepad_set_dse_mode(bool dse)
 ATTR_TCM_SECTION
 void usb_gamepad_process_deferred(void)
 {
+    if(firmware_update_process()) { usb_gamepad_reboot();return; }
+    if(firmware_update_busy())return;
     if(local_test_pending) {
         uint8_t pattern;uint16_t duration;uint32_t generation;
         taskENTER_CRITICAL();pattern=local_test_pattern;duration=local_test_duration;
@@ -1588,10 +1591,10 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             *len  = 1 + cfg_len;
             LOG_INF("[USB] GET_REPORT(0xF7) → config %u bytes\n", cfg_len);
         } else if (report_id == 0xF8) {
-            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r15");
+            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r16");
             if (ver_len > FEATURE_DATA_MAX)
                 ver_len = FEATURE_DATA_MAX;
-            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r15", ver_len);
+            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r16", ver_len);
             *data = feature_resp_buf;
             *len  = 1 + ver_len;
             LOG_INF("[USB] GET_REPORT(0xF8) → firmware version\n");
@@ -1605,18 +1608,7 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             if (state_mgr_is_spk_active())        aflags |= 0x02;
             if (usb_audio_mic_is_active())         aflags |= 0x01;
             feature_resp_buf[2] = aflags;
-            /* Layout kept identical to the private firmware so the companion
-             * web tool can parse RSSI / audio / battery. OTA fields are
-             * reserved and always zero — this build has no OTA. */
-            feature_resp_buf[3]  = 0;   /* OTA status (idle) */
-            feature_resp_buf[4]  = 0;   /* OTA bytes received */
-            feature_resp_buf[5]  = 0;
-            feature_resp_buf[6]  = 0;
-            feature_resp_buf[7]  = 0;
-            feature_resp_buf[8]  = 0;   /* OTA total size */
-            feature_resp_buf[9]  = 0;
-            feature_resp_buf[10] = 0;
-            feature_resp_buf[11] = 0;
+            firmware_update_status(feature_resp_buf+3);
             feature_resp_buf[12] = get_battery_level();
             feature_resp_buf[13] = get_battery_state();
             *data = feature_resp_buf;
@@ -1642,6 +1634,7 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             ds5_write_le32(feature_resp_buf+44, age);
             ds5_write_le32(feature_resp_buf+48, pro_reply_count);
             feature_resp_buf[52] = 63 | ((current_switch_mode || current_pro2_mode)?64:0);
+            if(firmware_update_supported())feature_resp_buf[52]|=128;
             feature_resp_buf[53] = config_save_status;
             extern uint8_t get_last_disconnect_battery(void);
             extern uint8_t get_last_disconnect_battery_state(void);
@@ -1764,6 +1757,8 @@ void usbd_hid_set_report(uint8_t busid, uint8_t intf, uint8_t report_id,
     /* Dongle config command (0xF6 SET) */
     if (report_type == 0x03 && report_id == 0xF6 && payload_len > 0) {
         uint8_t cmd = payload[0];
+        if(cmd>=0x20 && cmd<=0x24) { firmware_update_submit(payload,payload_len);return; }
+        if(firmware_update_busy())return;
         if (cmd == 0x01 && payload_len > 1) {
             config_set(payload + 1, payload_len - 1);
             config_save_status = 0;
@@ -1789,6 +1784,7 @@ void usbd_hid_set_report(uint8_t busid, uint8_t intf, uint8_t report_id,
         return;
     }
 
+    if(firmware_update_busy())return;
     /* Button remap command (0xFB SET) */
     if (report_type == 0x03 && report_id == 0xFB && payload_len > 0) {
         uint8_t cmd = payload[0];

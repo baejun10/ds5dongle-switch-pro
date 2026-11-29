@@ -1,4 +1,5 @@
 import {fields,decode,encode,featurePayload,supportsConfig,decodeStatus,decodeMotionStatus} from './config.js';
+import {mountUpdates} from './updates.js';
 
 const $=id=>document.getElementById(id);
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -10,6 +11,7 @@ let device=null,original=null,firmware='',diagnostic=null,remap=null,busy=false,
 let pendingMode=null,reconnectUntil=0,reconnectTimer=null,readGeneration=0;
 let audioStream=null,audioContext=null,audioAnimation=0,audioSession=0;
 let motionDiagnostic=null;
+let updates=null;
 const events=[];
 const controls=['refresh','save','reboot','export','import','readmap','profile'];
 
@@ -22,9 +24,10 @@ function announce(title,message,kind='info'){
   $('notice-title').textContent=title;$('status').textContent=message;$('notice').className=`notice ${kind}`;
 }
 function setView(view){
+  document.querySelector('.apply-bar').hidden=view==='updates';
   document.querySelectorAll('[data-panel]').forEach(p=>p.classList.toggle('active',p.dataset.panel===view));
   document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false');});
-  const title={overview:'设备概览',mapping:'按键映射',audio:'音频与麦克风',advanced:'高级设置',diagnostics:'连接诊断',support:'支持开发'}[view];
+  const title={overview:'设备概览',mapping:'按键映射',audio:'音频与麦克风',advanced:'高级设置',diagnostics:'连接诊断',updates:'软件更新',support:'支持开发'}[view];
   $('view-name').textContent=title;$('page-title').textContent=view==='overview'?'接收器控制台':title;
   if(view!=='audio')stopAudio();
 }
@@ -94,6 +97,7 @@ function enableControls(){
   $('connection-pill').replaceChildren();const dot=document.createElement('i');$('connection-pill').append(dot,document.createTextNode(connected?'USB 已连接':pendingMode!==null?'等待重新枚举':'未连接'));
   document.querySelector('.app-shell').classList.toggle('reconnecting',pendingMode!==null);
   enableHapticControls();
+  updates?.render();
   updateSummary();
 }
 async function run(fn){
@@ -316,7 +320,7 @@ $('import').onchange=e=>run(async()=>{
   if(json.format!=='ds5-local-v1'||!Array.isArray(json.bytes)||json.bytes.some(x=>!Number.isInteger(x)||x<0||x>255))throw Error('无效的配置文件');
   showConfig(encode(original,decode(new Uint8Array(json.bytes))));announce('配置已载入表单','点击「保存并应用」后才会写入接收器。');
 });
-$('diagnostic-export').onclick=()=>download('ds5-diagnostics.json',{app:'alpha.14',time:new Date().toISOString(),firmware,usb:device?{vendorId:device.vendorId,productId:device.productId,productName:device.productName}:null,config:original?decode(original):null,diagnostic,motionDiagnostic,events});
+$('diagnostic-export').onclick=()=>download('ds5-diagnostics.json',{app:'alpha.16',time:new Date().toISOString(),firmware,usb:device?{vendorId:device.vendorId,productId:device.productId,productName:device.productName}:null,config:original?decode(original):null,diagnostic,motionDiagnostic,events});
 
 $('readmap').onclick=()=>run(async()=>{
   await send(0xfb,new Uint8Array([3,Number($('profile').value)]));
@@ -383,6 +387,26 @@ $('start-audio').onclick=async()=>{
 $('stop-audio').onclick=stopAudio;
 window.addEventListener('pagehide',stopAudio);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&audioStream)stopAudio();});
+updates=mountUpdates({
+  getReceiver:()=>({device:original?device:null,firmware,ota:!!(diagnostic?.capabilities&128)}),run,
+  afterFirmware:async revision=>{
+    const mode=activeMode();
+    try{await device?.close();}catch{}
+    device=null;clearReadState();
+    for(let attempt=0;attempt<90;attempt++){
+      await delay(1000);
+      const candidates=(await navigator.hid.getDevices()).filter(d=>supportsConfig(d)&&modeIdentity(mode,d));
+      if(candidates.length>1)throw Error('固件已写入，检测到多个接收器，请只保留本次升级的接收器并重新连接核对版本。');
+      if(!candidates.length)continue;
+      try{
+        await connectTo(candidates[0]);
+        if(new RegExp('Pro-dev1 '+revision+'(?:$|\\s)').test(firmware))return;
+        await device.close();device=null;clearReadState();
+      }catch{try{await candidates[0].close();}catch{}device=null;clearReadState();}
+    }
+    throw Error('固件已写入，尚未确认新版本启动，请重新连接并核对版本。配置工具尚未安装。');
+  }
+});
 enableControls();
 if(!navigator.hid)announce('浏览器不支持 WebHID','请使用桌面 Chrome / Edge 打开本机配置地址。','warning');
 else autoConnect();

@@ -56,9 +56,17 @@ def main():
     common['COMPATIBILITY_CN.md'] = (ROOT / 'docs/COMPATIBILITY_CN.md').read_bytes()
     common['NS2_CONSOLE_RESEARCH_CN.md'] = (ROOT / 'docs/NS2_CONSOLE_RESEARCH_CN.md').read_bytes()
     common['PRO2_FEATURES_CN.md'] = (ROOT / 'docs/PRO2_FEATURES_CN.md').read_bytes()
+    common['UPDATES_CN.md'] = (ROOT / 'docs/UPDATES_CN.md').read_bytes()
     common['alipay-donate.jpg'] = (ROOT / 'web/assets/alipay-donate.jpg').read_bytes()
     revision = re.search(r'Pro-dev1 (r\d+)', (ROOT / 'src/usb_gamepad.c').read_text(encoding='utf-8')).group(1)
+    version_info = json.loads((ROOT / 'web/version.json').read_text(encoding='utf-8'))
+    if version_info['firmware_revision'] != revision or version_info['version'] != json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']:
+        raise SystemExit('UI and firmware source versions must agree before packaging.')
+    image = (ROOT / 'firmware/lctech616/ds5dongle-lctech616.bin').read_bytes()
+    if not re.search(rb'LCT616-DS5 \d+\.\d+ Pro-dev1 ' + revision.encode('ascii') + rb'\x00', image):
+        raise SystemExit('Built firmware does not match the current LCTech FS revision. Rebuild before packaging.')
     manifest = {'version': args.version, 'firmware_revision': revision, 'source_commit': commit, 'hardware_verified': False,
+                'update_protocol': 1,
                 'local_preview': args.local_preview, 'uncommitted_source_snapshot': dirty}
     firmware = dict(common)
     firmware['README.txt'] = ('LCTech BL616 / USB Full-Speed only. Experimental, NOT hardware verified.\n'

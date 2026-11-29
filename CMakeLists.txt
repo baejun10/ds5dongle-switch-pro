@@ -34,6 +34,8 @@ target_sources(app PRIVATE
     src/config.c
     src/dse.c
     src/remap.c
+    src/firmware_update.c
+    src/firmware_update_port.c
 )
 
 sdk_add_include_directories(src)
