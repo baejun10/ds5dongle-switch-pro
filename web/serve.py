@@ -58,6 +58,10 @@ class ConfigHandler(SimpleHTTPRequestHandler):
                                  'update_error': getattr(self.server, 'update_error', None)})
             elif route.path == '/api/updates/check':
                 self.reply(200, updater.check(query.get('refresh') == ['1']))
+            elif route.path == '/api/updates/versions':
+                self.reply(200, updater.versions(query.get('refresh') == ['1']))
+            elif route.path == '/api/updates/release':
+                self.reply(200, updater.release_info(query.get('tag', [''])[0]))
             elif route.path in ('/api/updates/firmware', '/api/updates/package'):
                 update = updater.prepared_update(query.get('id', [''])[0])
                 if route.path.endswith('/firmware'):

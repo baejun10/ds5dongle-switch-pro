@@ -1,0 +1,127 @@
+{
+  "updated_on": "2026-11-29",
+  "tool_version": "0.1.0-alpha.17",
+  "hardware_verified": false,
+  "releases": [
+    {
+      "tag": "v0.1.0-alpha.1",
+      "firmware_revision": "r0",
+      "firmware_build": "u1-a1",
+      "source_commit": "4e4177c8123b47a6c5b4c4ff724121c576de297f",
+      "bytes": 778880,
+      "sha256": "43ce68809a3cf2e958f339ff23db0aa8f64bc799640c70e061a8a33212bd6446",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.2",
+      "firmware_revision": "r0",
+      "firmware_build": "u1-a2",
+      "source_commit": "faa0d95a37dc3aa487e5475785497a415c92603b",
+      "bytes": 778880,
+      "sha256": "247637c91670b486f0adbb8f2cebf31c3728b701e518ac78eedfa0c428a429b5",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.3",
+      "firmware_revision": "r3",
+      "firmware_build": "u1-a3",
+      "source_commit": "23e3d444c359f3c7726d11559e495016c97f7d55",
+      "bytes": 778880,
+      "sha256": "494e6f46a7e7a351af62670418a3635049ea496a15ca6651269040ad2da2f817",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.4",
+      "firmware_revision": "r3",
+      "firmware_build": "u1-a4",
+      "source_commit": "e20c0e78f50fe54e87c82c80cf6678d19b781a9c",
+      "bytes": 778880,
+      "sha256": "75eed2b2fa465caf8a247f513fe622d09a2ab0acb8211b29c91cbc2aec7f743e",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.8",
+      "firmware_revision": "r7",
+      "firmware_build": "u1-a8",
+      "source_commit": "6b11e9c63c1e9020689874b7b20af4a277e2a95b",
+      "bytes": 787152,
+      "sha256": "1d984326c36b2a1f7bf4f2a8439efadc556eb7af2a7f6ed77818d499868a5be0",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.9",
+      "firmware_revision": "r8",
+      "firmware_build": "u1-a9",
+      "source_commit": "82f544dcf1521ef64023448a74500038cffa91e5",
+      "bytes": 791264,
+      "sha256": "16fcb25e0308dc5802722887d43ee33ee91cfcf4f7d878d59f741a2b08685b02",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.10",
+      "firmware_revision": "r9",
+      "firmware_build": "u1-a10",
+      "source_commit": "435f75dbc1d767e29609358d9f2a7ef551ad7037",
+      "bytes": 791264,
+      "sha256": "7b11d1a3acbae78af9b016dc161502774fbf98835ac37f05f2399e6ba76f9e5f",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.12",
+      "firmware_revision": "r11",
+      "firmware_build": "u1-a12",
+      "source_commit": "1508d639933b7472cfe6377ffd8c99212cbfe254",
+      "bytes": 795392,
+      "sha256": "651bb14e79a290a4c8225d20c775c7672d0a35d8b850cbdda279b4ee10659a5d",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.13",
+      "firmware_revision": "r12",
+      "firmware_build": "u1-a13",
+      "source_commit": "74a399d01e28ad813792f5dd5e894bd2e0fe4611",
+      "bytes": 795392,
+      "sha256": "f995f61f8d98cf60fc6633e92715d8b1b00ceb445e17a0cfa6caa29e3015e2b9",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.14",
+      "firmware_revision": "r14",
+      "firmware_build": "u1-a14",
+      "source_commit": "57f0ace50a3775b1edb89a86f47dffa0c64ab79a",
+      "bytes": 795392,
+      "sha256": "8dc00fae277c104929a05806966715f4fea8f09c7e520ff8933b6198f6332add",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.15",
+      "firmware_revision": "r15",
+      "firmware_build": "u1-a15",
+      "source_commit": "639224ff6d10f228319947933660bd626a91db20",
+      "bytes": 795392,
+      "sha256": "5bf42672b14b175be5834b099ef828354b4c4d1c07d8af08860a8672313bb903",
+      "update_protocol": 1,
+      "backported": true
+    },
+    {
+      "tag": "v0.1.0-alpha.16",
+      "firmware_revision": "r16",
+      "firmware_build": "",
+      "source_commit": "14f55bb2dd053d1fcf48229e16116983c5065511",
+      "bytes": 795392,
+      "sha256": "00027aacb03826b8581cc1010ee629abeb5abdb70c238f25c75035992ea928d1",
+      "update_protocol": 1,
+      "backported": false
+    }
+  ]
+}

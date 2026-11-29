@@ -5,6 +5,14 @@ export function compareVersions(a,b){
   const x=parse(a),y=parse(b);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return Math.sign(x[i]-y[i]);return 0;
 }
 export const firmwareRevision=value=>Number(/\br(\d+)\b/.exec(value)?.[1]||0);
+export const firmwareSupportsUpdate=value=>/^LCT616-DS5 \d+\.\d+ Pro-dev1 r\d+(?: u1-a\d+)?$/.test(value);
+export function firmwareDowngrade(target,current){
+  const wanted=firmwareRevision(target.revision||''),running=firmwareRevision(current||'');
+  if(wanted!==running)return wanted<running;
+  const installed=Number(/\bu1-a(\d+)\b/.exec(current||'')?.[1]||0);
+  const selected=Number(/-alpha\.(\d+)$/.exec(target.tag||'')?.[1]||0);
+  return !!installed&&!!selected&&selected<installed;
+}
 export function updateStatus(bytes){
   if(bytes.length<11)throw Error('升级状态报告不完整');
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
@@ -20,7 +28,7 @@ export async function uploadFirmware(device,image,meta,{progress=()=>{},signal,s
   if(image.length!==meta.size||image.length<4096||image.length>0x168000||crc32(image)!==meta.crc32)throw Error('固件下载大小或校验不匹配');
   const digest=await crypto.subtle.digest('SHA-256',image);
   if([...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('')!==meta.sha256)throw Error('固件 SHA256 校验失败');
-  if(meta.update_protocol!==1)throw Error('此发布版本不支持 USB 自动升级');
+  if((meta.transfer_protocol??meta.update_protocol)!==1)throw Error('此发布版本不支持 USB 自动升级');
   let activating=false;
   const canceled=()=>{if(signal?.aborted&&!activating)throw Error('升级已取消，未切换启动固件');};
   const send=async bytes=>{const packet=new Uint8Array(63);packet.set(bytes);await device.sendFeatureReport(0xf6,packet);};
@@ -65,7 +73,7 @@ export async function uploadFirmware(device,image,meta,{progress=()=>{},signal,s
 
 export function mountUpdates({getReceiver,run,afterFirmware}){
   const $=id=>document.getElementById(id);
-  let token='',release=null,prepared=null,checking=false,installing=false,controller=null;
+  let token='',release=null,latest=null,prepared=null,checking=false,installing=false,controller=null,selectionGeneration=0;
   const message=text=>{$('update-message').textContent=text;};
   const request=async(path,{method='GET',body,binary=false}={})=>{
     const response=await fetch('/api/updates/'+path,{method,cache:'no-store',headers:{'X-DS5-Update-Token':token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -73,32 +81,70 @@ export function mountUpdates({getReceiver,run,afterFirmware}){
     return binary?new Uint8Array(await response.arrayBuffer()):response.json();
   };
   function render(){
-    const receiver=getReceiver(),target=firmwareRevision(release?.revision||'');
+    const receiver=getReceiver(),selectedPrepared=!!prepared&&!!release&&prepared.tag===release.tag;
+    const target=selectedPrepared?prepared.revision:release?.revision||'';
+    const appUpdate=selectedPrepared?prepared.app_update??release.app_update:release?.app_update;
     $('update-current').textContent=receiver.firmware||'连接接收器后读取';
-    $('update-target').textContent=release?`${release.tag}${release.revision?' / '+release.revision:''}`:'尚未检查';
-    const firmwareNew=target>firmwareRevision(receiver.firmware||'');
-    const available=!!release&&(release.app_update||!!receiver.device&&firmwareNew);
+    $('update-target').textContent=latest?`${latest.tag}${latest.revision?' / '+latest.revision:''}`:'尚未检查';
+    const available=!!latest&&(latest.app_update||!!receiver.device&&firmwareRevision(latest.revision)>firmwareRevision(receiver.firmware||''));
     $('update-banner').hidden=!available;
-    $('update-banner-text').textContent=available?`发现 ${release.tag}${release.revision?' / '+release.revision:''}，可查看更新内容并确认安装。`:'';
-    $('update-review').disabled=checking||installing||!release||!(release.app_update||(receiver.device&&firmwareNew));
+    $('update-banner-text').textContent=available?`发现 ${latest.tag}${latest.revision?' / '+latest.revision:''}，可查看更新内容并确认安装。`:'';
+    $('update-review').disabled=checking||installing||!release||!(release.app_update||receiver.device);
     $('update-check').disabled=checking||installing;
-    $('update-support').textContent=!receiver.device?'连接接收器后可核对固件升级能力。':receiver.ota&&/^LCT616-DS5 \d+\.\d+ Pro-dev1 r\d+$/.test(receiver.firmware)?'此接收器支持 USB 升级，设置与配对数据保留。':'此固件不支持 USB 升级。请先手动刷入 LCTech BL616 Full-Speed r16 或更新固件一次；配置工具可单独自动更新。';
-    $('update-app-choice').disabled=!release?.app_update;
-    $('update-fw-choice').disabled=!receiver.device||!receiver.ota||!firmwareNew||!prepared||prepared.update_protocol!==1||!/^LCT616-DS5 \d+\.\d+ Pro-dev1 r\d+$/.test(receiver.firmware);
+    $('update-version').disabled=checking||installing||!$('update-version').options.length;
+    $('update-support').textContent=!receiver.device?'连接接收器后可核对固件升级能力。':receiver.ota&&firmwareSupportsUpdate(receiver.firmware)?'此接收器支持 USB 升级，设置与配对数据保留。':'此固件不支持 USB 升级。请先手动刷入 r16 或更新固件，或带 u1 回补标识的旧版固件一次；配置工具可单独自动更新。';
+    $('update-app-choice').disabled=!appUpdate;
+    $('update-fw-choice').disabled=!receiver.device||!receiver.ota||!/^r\d+$/.test(target)||!prepared||
+      (prepared.transfer_protocol??prepared.update_protocol)!==1||!firmwareSupportsUpdate(receiver.firmware);
+    updateConfirmation();
+  }
+  function showRelease(){
+    $('update-notes').textContent=release?.notes||'此版本未提供更新说明。';
+    $('update-release-link').href=release?.url||'https://github.com/infinitytom/ds5dongle-switch-pro/releases';
+    $('update-release-link').hidden=!release;
+  }
+  function updateConfirmation(){
+    const fw=$('update-fw-choice').checked&&!$('update-fw-choice').disabled;
+    const app=$('update-app-choice').checked&&!$('update-app-choice').disabled;
+    const losesUpdater=prepared&&prepared.update_protocol!==1;
+    const needsAck=fw&&(firmwareDowngrade(prepared||{},getReceiver().firmware)||losesUpdater);
+    $('update-downgrade-row').hidden=!needsAck;
+    $('update-downgrade-text').textContent=losesUpdater?'我确认刷入旧固件，刷入后将失去 USB 升级能力；恢复升级需先手动刷入 r16 或更新固件。':'我确认回退到较旧固件，接受该版本的功能与行为变化。';
+    $('update-confirm').disabled=installing||(!fw&&!app)||(needsAck&&!$('update-downgrade-ack').checked);
+  }
+  async function selectVersion(tag){
+    if(checking||installing)return;
+    const generation=++selectionGeneration;checking=true;prepared=null;release=null;render();
+    message('正在读取所选版本…');
+    try{
+      const result=await request('release?tag='+encodeURIComponent(tag));
+      if(generation!==selectionGeneration)return;
+      release=result;showRelease();message(`已选择 ${release.tag}，可查看详情并确认刷入。`);
+    }catch(error){if(generation===selectionGeneration)message(error.message);}
+    finally{if(generation===selectionGeneration){checking=false;render();}}
   }
   async function check(refresh){
     if(checking||installing)return;checking=true;render();message('正在检查 GitHub Release…');
     try{
       const state=await request('state');token=state.token;$('update-app-current').textContent=state.version;
-      release=await request('check'+(refresh?'?refresh=1':''));
-      $('update-notes').textContent=release.notes||'此版本未提供更新说明。';
-      $('update-release-link').href=release.url;$('update-release-link').hidden=false;
-      const newer=release.app_update||firmwareRevision(release.revision)>firmwareRevision(getReceiver().firmware||'');
+      const selected=$('update-version').value;
+      latest=await request('check'+(refresh?'?refresh=1':''));
+      let versions,listFailed=false;
+      try{versions=(await request('versions'+(refresh?'?refresh=1':''))).versions;}catch{versions=[{tag:latest.tag,title:latest.tag,available:true}];listFailed=true;}
+      if(!versions.some(item=>item.tag===latest.tag))versions.unshift({tag:latest.tag,title:latest.tag,available:true});
+      $('update-version').replaceChildren();
+      for(const item of versions){const option=document.createElement('option');option.value=item.tag;option.textContent=`${item.tag}${item.prerelease?'（预发布）':''}${item.available===false?'（附件不完整）':''}`;option.disabled=item.available===false;$('update-version').append(option);}
+      $('update-version').value=versions.some(item=>item.tag===selected&&item.available!==false)?selected:latest.tag;
+      release=$('update-version').value===latest.tag?latest:await request('release?tag='+encodeURIComponent($('update-version').value));
+      prepared=null;showRelease();
+      const newer=latest.app_update||firmwareRevision(latest.revision)>firmwareRevision(getReceiver().firmware||'');
       message(newer?'发现可用更新。查看详情后可确认安装。':'已是当前可用版本。');
+      if(listFailed)message('最新版本检查成功，历史版本暂时无法获取，可稍后重新检查。');
     }catch(error){message('暂时无法检查更新，离线配置仍可使用。'+error.message);}
     finally{checking=false;render();}
   }
   $('update-check').onclick=()=>check(true);
+  $('update-version').onchange=()=>selectVersion($('update-version').value);
   $('update-open').onclick=()=>document.querySelector('.nav-item[data-view="updates"]').click();
   $('update-review').onclick=()=>run(async()=>{
     checking=true;render();message('正在下载并校验更新包…');
@@ -107,13 +153,16 @@ export function mountUpdates({getReceiver,run,afterFirmware}){
       if(firmwareRevision(prepared.revision)!==firmwareRevision(release.revision)&&release.revision)throw Error('发布说明与附件版本不一致');
       render();$('update-app-choice').checked=!$('update-app-choice').disabled;
       $('update-fw-choice').checked=!$('update-fw-choice').disabled;
-      $('update-review-title').textContent=`安装 ${prepared.tag} / ${prepared.revision}`;
-      $('update-review-hint').textContent=$('update-fw-choice').disabled?'固件需首次手动升级，或已经是此版本；仍可更新配置工具或下载固件包。':'固件将通过 USB 写入备用区并校验，随后重启接收器。升级时请保持 USB 连接。';
+      $('update-downgrade-ack').checked=false;updateConfirmation();
+      $('update-review-title').textContent=`刷入 ${prepared.tag} / ${prepared.revision}`;
+      $('update-review-hint').textContent=$('update-fw-choice').disabled?'当前接收器不支持 USB 刷写或未连接；仍可更新配置工具或下载所选固件包。':
+        firmwareRevision(prepared.revision)===firmwareRevision(getReceiver().firmware)&&(prepared.firmware_build||'')===(/\bu1-a\d+\b/.exec(getReceiver().firmware)?.[0]||'')?'将重新刷入当前版本。固件写入备用区并校验后重启，请保持 USB 连接。':'将刷入所选固件，写入备用区并校验后重启。配置工具仅在有新版本时提供升级，请保持 USB 连接。';
       message('更新包校验通过，等待确认。');$('update-dialog').showModal();
     }catch(error){message(error.message);throw error;}
     finally{checking=false;render();}
   });
   $('update-dialog-close').onclick=()=>$('update-dialog').close();
+  for(const id of ['update-fw-choice','update-app-choice','update-downgrade-ack'])$(id).onchange=updateConfirmation;
   $('update-download').onclick=async()=>{
     try{const bytes=await request('package?id='+encodeURIComponent(prepared.id),{binary:true});
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'})),a=document.createElement('a');
@@ -122,8 +171,10 @@ export function mountUpdates({getReceiver,run,afterFirmware}){
   };
   $('update-cancel').onclick=()=>controller?.abort();
   $('update-confirm').onclick=()=>{
+    updateConfirmation();if($('update-confirm').disabled)return;
     const installFirmware=$('update-fw-choice').checked&&!$('update-fw-choice').disabled,installApp=$('update-app-choice').checked&&!$('update-app-choice').disabled;
     if(!installFirmware&&!installApp)return;
+    const operation=prepared;
     $('update-dialog').close();
     run(async()=>{
       installing=true;controller=new AbortController();render();$('update-progress').hidden=false;
@@ -131,24 +182,24 @@ export function mountUpdates({getReceiver,run,afterFirmware}){
         if(installFirmware){
           const receiver=getReceiver();
           if(!receiver.device||!receiver.ota)throw Error('接收器已断开或不支持升级，请重新连接');
-          const image=await request('firmware?id='+encodeURIComponent(prepared.id),{binary:true});
+          const image=await request('firmware?id='+encodeURIComponent(operation.id),{binary:true});
           $('update-cancel').hidden=false;
-          await uploadFirmware(receiver.device,image,prepared,{signal:controller.signal,progress:(phase,value)=>{
+          await uploadFirmware(receiver.device,image,operation,{signal:controller.signal,progress:(phase,value)=>{
             $('update-progress').value=phase==='erase'?0:phase==='write'?Math.round(value*90):phase==='verify'?95:99;
             const labels={erase:'准备备用固件区…',write:`正在传输固件 ${Math.round(value*100)}%`,verify:'正在回读校验固件…',activate:'正在切换固件并重启…'};
             message(labels[phase]);$('update-cancel').disabled=phase==='activate';
           }});
           $('update-cancel').hidden=true;message('固件已写入，正在等待接收器重新连接并核对版本…');
-          await afterFirmware(prepared.revision);message('接收器固件升级完成。');
+          await afterFirmware(operation.revision,operation.firmware_build||'');message('接收器固件升级完成。');
         }
         if(installApp){
           message('正在安装配置工具，完成后自动刷新…');
-          try{await request('apply',{method:'POST',body:{id:prepared.id}});}catch(error){if(error.httpStatus)throw error;}
+          try{await request('apply',{method:'POST',body:{id:operation.id}});}catch(error){if(error.httpStatus)throw error;}
           for(let attempt=0;attempt<45;attempt++){
             await delay(1000);
             let state;try{state=await request('state');}catch{}
             if(state?.update_error)throw Error(state.update_error);
-            if(state?.version===prepared.tag.replace(/^v/,'')&&state.runtime_version===state.version){location.reload();return;}
+            if(state?.version===(operation.tool_version||operation.tag.replace(/^v/,''))&&state.runtime_version===state.version){location.reload();return;}
           }
           throw Error('配置工具已安装；服务尚未恢复，请重新运行 start-config.cmd。');
         }

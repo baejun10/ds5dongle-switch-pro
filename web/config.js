@@ -45,7 +45,7 @@ export function supportsConfig(device) {
 export function decodeStatus(bytes) {
  if(bytes.length<13)throw Error('状态报告不完整');
  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
- const result={rssi:v.getInt8(0),battery:bytes[11]===255?null:bytes[11],batteryState:bytes[12],extended:false};
+ const result={rssi:v.getInt8(0),battery:bytes[11]===255?null:bytes[11],batteryState:bytes[12],ota:!!(bytes[1]&0x40),extended:false};
  if(bytes.length>=53&&bytes[13]===0xd5&&bytes[14]>=2){
    Object.assign(result,{extended:true,activeMode:bytes[15],connected:!!bytes[16],reportMode:bytes[17],flags:bytes[18],
      commands:v.getUint32(19,true),reports:v.getUint32(23,true),micFrames:v.getUint32(27,true),

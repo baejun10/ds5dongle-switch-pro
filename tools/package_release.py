@@ -67,6 +67,7 @@ def main():
         raise SystemExit('Built firmware does not match the current LCTech FS revision. Rebuild before packaging.')
     manifest = {'version': args.version, 'firmware_revision': revision, 'source_commit': commit, 'hardware_verified': False,
                 'update_protocol': 1,
+                'tool_version': version_info['version'],
                 'local_preview': args.local_preview, 'uncommitted_source_snapshot': dirty}
     firmware = dict(common)
     firmware['README.txt'] = ('LCTech BL616 / USB Full-Speed only. Experimental, NOT hardware verified.\n'

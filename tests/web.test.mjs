@@ -6,6 +6,10 @@ test('packed config preserves unknown fields, dse_detected and tail',()=>{const 
 test('reject unsupported layouts and unsafe numeric writes',()=>{assert.throws(()=>decode(new Uint8Array(29)));assert.throws(()=>decode(new Uint8Array([2])));const bytes=config();for(const v of [NaN,Infinity,7,-1,1.5])assert.throws(()=>encode(bytes,{...decode(bytes),controller_mode:v}));assert.equal(encode(bytes,{...decode(bytes),controller_mode:4})[12],4);assert.equal(encode(bytes,{...decode(bytes),controller_mode:5})[12],5);assert.equal(encode(bytes,{...decode(bytes),controller_mode:6})[12],6);});
 test('WebHID reports include ID and may have a buffer offset',()=>{const b=new Uint8Array([99,0xf7,2,1,99]);assert.deepEqual([...featurePayload(new DataView(b.buffer,1,3),0xf7)],[2,1]);assert.throws(()=>featurePayload(new DataView(b.buffer),0xf7));});
 test('exclude original controllers without config features',()=>{assert.equal(supportsConfig({collections:[{featureReports:[{reportId:5}]}]}),false);assert.equal(supportsConfig({collections:[{featureReports:[{reportId:0xf7}]}]}),true);});
+test('legacy status exposes the backported USB updater without pretending to have newer diagnostics',()=>{
+ const bytes=new Uint8Array(13);bytes[1]=0xc0;bytes[11]=80;const value=decodeStatus(bytes);
+ assert.equal(value.ota,true);assert.equal(value.extended,false);assert.equal(value.battery,80);
+});
 test('mode lighting leaves legacy RGB bytes intact during configuration writes',()=>{
  const bytes=config();bytes.set([12,34,56],22);
  assert.deepEqual([...encode(bytes,{...decode(bytes),controller_mode:4}).slice(22,25)],[12,34,56]);

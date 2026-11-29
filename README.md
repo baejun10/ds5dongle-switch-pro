@@ -10,7 +10,7 @@
 
 从 [Releases](https://github.com/infinitytom/ds5dongle-switch-pro/releases) 下载：
 
-**最新：alpha.16 / r16（自动检查与 USB 升级）**。配置工具打开时自动检查 GitHub Release 并提示，确认后可升级固件、配置工具或两者。旧固件首次需手动刷入 r16，此后可使用「软件更新」升级。保留 r15 的重连灯光恢复、模式切换与主动回连；软件验证通过，真实刷写、启动切换和断电恢复仍待实机验收。参见 [更新说明](docs/UPDATES_CN.md)。
+**最新：alpha.17 / r17（版本选择与历史升级回补）**。在「软件更新」中选择已发布版本，可重刷当前固件或确认后回退；配置工具独立保持新版。12 个历史 Release 已更新配置工具，其中 r16 之前的固件增加 `u1` USB 升级回补，保留各自原有功能与原始附件备份。原始旧固件首次仍需手动刷入支持升级的版本；软件验证通过，真实刷写、启动切换和断电恢复仍待实机验收。参见 [更新说明](docs/UPDATES_CN.md)。
 
 - `ds5dongle-switch-pro-lctech616-fs-*.zip`：LCTech BL616 Full-Speed 实验固件、boot2、分区文件、刷机说明与校验值。
 - `ds5dongle-local-config-*.zip`：电脑离线配置工具，包含赞赏码，不依赖在线配置网站。

@@ -23,8 +23,8 @@ spec.loader.exec_module(server_module)
 
 def archive(files, **metadata):
     result = io.BytesIO()
-    manifest = {**metadata, 'version': 'v0.1.0-alpha.17', 'firmware_revision': 'r17',
-                'update_protocol': 1, 'local_preview': False, 'uncommitted_source_snapshot': False,
+    manifest = {'version': 'v0.1.0-alpha.17', 'firmware_revision': 'r17',
+                'update_protocol': 1, 'local_preview': False, 'uncommitted_source_snapshot': False, **metadata,
                 'files': {name: {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in files.items()}}
     with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as target:
         for name, data in files.items():
@@ -59,7 +59,9 @@ class UpdateTests(unittest.TestCase):
 
     def fetch(self, url, limit):
         self.urls.append(url)
-        if url == updater.API:
+        if url == updater.API_RELEASES + '?per_page=100':
+            return json.dumps([{'tag_name':'v0.1.0-alpha.17','name':'r17','assets':[{'name':name} for name in [*self.packages,'SHA256SUMS.txt']]}]).encode()
+        if url in (updater.API, updater.API_RELEASES + '/tags/v0.1.0-alpha.17'):
             return json.dumps({'tag_name': 'v0.1.0-alpha.17', 'name': 'alpha.17 / r17',
                                'body': 'test release', 'assets': [{'name': name} for name in [*self.packages, 'SHA256SUMS.txt']]}).encode()
         self.assertTrue(url.startswith(updater.RELEASES + '/download/v0.1.0-alpha.17/'))
@@ -87,6 +89,53 @@ class UpdateTests(unittest.TestCase):
             self.prepare()
         self.assertIsNone(self.update.prepared)
         self.assertEqual((self.root / 'old.txt').read_text(), 'previous installation')
+
+    def test_historical_backport_keeps_current_tool_version_independent(self):
+        tag='v0.1.0-alpha.15'
+        image=b'BFNP'+bytes(4)+b'FCFG'+b'LCT616-DS5 3.18 Pro-dev1 r15 u1-a15\x00'+bytes(4100)
+        metadata={'version':tag,'firmware_revision':'r15','firmware_build':'u1-a15','tool_version':'0.1.0-alpha.17'}
+        self.packages[f'ds5dongle-switch-pro-lctech616-fs-{tag}.zip']=archive({'ds5dongle-lctech616.bin':image},board='lctech616',usb_speed='fs',**metadata)
+        self.packages[f'ds5dongle-local-config-{tag}.zip']=archive(self.files,**metadata)
+        self.refresh_checksums()
+        normal=self.fetch
+        def fetch(url,limit):
+            if url==updater.API_RELEASES+'/tags/'+tag:
+                return json.dumps({'tag_name':tag,'name':'r15','assets':[{'name':name} for name in [*self.packages,'SHA256SUMS.txt']]}).encode()
+            if url.startswith(updater.RELEASES+'/download/'+tag+'/'):
+                return self.checksums if url.endswith('SHA256SUMS.txt') else self.packages[url.rsplit('/',1)[1]]
+            return normal(url,limit)
+        self.update.fetch=fetch
+        prepared=self.update.prepare(tag)
+        self.assertEqual(prepared['revision'],'r15')
+        self.assertEqual(prepared['firmware_build'],'u1-a15')
+        self.assertEqual(prepared['transfer_protocol'],1)
+        self.assertTrue(prepared['app_update'])
+        self.assertEqual(self.update.install_app(prepared['id']),'v0.1.0-alpha.17')
+
+    def test_version_list_filters_drafts_and_marks_missing_assets(self):
+        normal=self.fetch
+        def fetch(url,limit):
+            if url==updater.API_RELEASES+'?per_page=100':
+                return json.dumps([{'tag_name':'v0.1.0-alpha.9','assets':[]},
+                                   {'tag_name':'v0.1.0-alpha.17','draft':True},
+                                   {'tag_name':'../evil'},
+                                   {'tag_name':'v0.1.0-alpha.16','name':'r16'}]).encode()
+            return normal(url,limit)
+        self.update.fetch=fetch
+        entries=self.update.versions()['versions']
+        self.assertEqual([item['tag'] for item in entries],['v0.1.0-alpha.16','v0.1.0-alpha.9'])
+        self.assertFalse(entries[1]['available'])
+        with self.assertRaises(ValueError):
+            self.update.release_info('https://evil.example')
+
+    def test_version_list_fallback_uses_only_official_release_links(self):
+        def fetch(url,limit):
+            if url.startswith(updater.API_RELEASES):
+                raise HTTPError(url,403,'rate limit',{},None)
+            self.assertIn(url,(updater.RELEASES,updater.RELEASES+'?page=2'))
+            return b'<a href="/infinitytom/ds5dongle-switch-pro/releases/tag/v0.1.0-alpha.15">r15</a><a href="https://evil.example/releases/tag/v0.1.0-alpha.99">evil</a>'
+        self.update.fetch=fetch
+        self.assertEqual([item['tag'] for item in self.update.versions()['versions']],['v0.1.0-alpha.15'])
 
     def test_rate_limit_falls_back_to_official_release_page_and_checksums(self):
         regular = self.fetch

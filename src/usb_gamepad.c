@@ -1591,10 +1591,10 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             *len  = 1 + cfg_len;
             LOG_INF("[USB] GET_REPORT(0xF7) → config %u bytes\n", cfg_len);
         } else if (report_id == 0xF8) {
-            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r16");
+            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r17");
             if (ver_len > FEATURE_DATA_MAX)
                 ver_len = FEATURE_DATA_MAX;
-            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r16", ver_len);
+            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r17", ver_len);
             *data = feature_resp_buf;
             *len  = 1 + ver_len;
             LOG_INF("[USB] GET_REPORT(0xF8) → firmware version\n");
@@ -1605,6 +1605,7 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
 
             feature_resp_buf[1] = (uint8_t)bt_hid_host_get_cached_rssi();
             uint8_t aflags = 0x80;
+            if(firmware_update_supported())aflags|=0x40;
             if (state_mgr_is_spk_active())        aflags |= 0x02;
             if (usb_audio_mic_is_active())         aflags |= 0x01;
             feature_resp_buf[2] = aflags;

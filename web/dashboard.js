@@ -320,7 +320,7 @@ $('import').onchange=e=>run(async()=>{
   if(json.format!=='ds5-local-v1'||!Array.isArray(json.bytes)||json.bytes.some(x=>!Number.isInteger(x)||x<0||x>255))throw Error('无效的配置文件');
   showConfig(encode(original,decode(new Uint8Array(json.bytes))));announce('配置已载入表单','点击「保存并应用」后才会写入接收器。');
 });
-$('diagnostic-export').onclick=()=>download('ds5-diagnostics.json',{app:'alpha.16',time:new Date().toISOString(),firmware,usb:device?{vendorId:device.vendorId,productId:device.productId,productName:device.productName}:null,config:original?decode(original):null,diagnostic,motionDiagnostic,events});
+$('diagnostic-export').onclick=()=>download('ds5-diagnostics.json',{app:'alpha.17',time:new Date().toISOString(),firmware,usb:device?{vendorId:device.vendorId,productId:device.productId,productName:device.productName}:null,config:original?decode(original):null,diagnostic,motionDiagnostic,events});
 
 $('readmap').onclick=()=>run(async()=>{
   await send(0xfb,new Uint8Array([3,Number($('profile').value)]));
@@ -388,19 +388,19 @@ $('stop-audio').onclick=stopAudio;
 window.addEventListener('pagehide',stopAudio);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&audioStream)stopAudio();});
 updates=mountUpdates({
-  getReceiver:()=>({device:original?device:null,firmware,ota:!!(diagnostic?.capabilities&128)}),run,
-  afterFirmware:async revision=>{
-    const mode=activeMode();
+  getReceiver:()=>({device:original?device:null,firmware,ota:!!(diagnostic?.ota||diagnostic?.capabilities&128)}),run,
+  afterFirmware:async (revision,build)=>{
     try{await device?.close();}catch{}
     device=null;clearReadState();
     for(let attempt=0;attempt<90;attempt++){
       await delay(1000);
-      const candidates=(await navigator.hid.getDevices()).filter(d=>supportsConfig(d)&&modeIdentity(mode,d));
+      const candidates=(await navigator.hid.getDevices()).filter(d=>supportsConfig(d)&&[0,1,2,3,4,5,6].some(mode=>modeIdentity(mode,d)));
       if(candidates.length>1)throw Error('固件已写入，检测到多个接收器，请只保留本次升级的接收器并重新连接核对版本。');
       if(!candidates.length)continue;
       try{
         await connectTo(candidates[0]);
-        if(new RegExp('Pro-dev1 '+revision+'(?:$|\\s)').test(firmware))return;
+        const expected='Pro-dev1 '+revision+(build?' '+build:'');
+        if(firmware===firmware.split(' Pro-dev1 ')[0]+' '+expected)return;
         await device.close();device=null;clearReadState();
       }catch{try{await candidates[0].close();}catch{}device=null;clearReadState();}
     }

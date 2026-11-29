@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {compareVersions,crc32,updateStatus,uploadFirmware} from '../web/updates.js';
+import {compareVersions,crc32,updateStatus,uploadFirmware,firmwareSupportsUpdate,firmwareDowngrade} from '../web/updates.js';
 
 function fixture(){
   const image=new Uint8Array(4099);image.set([66,70,78,80]);image.set([70,67,70,71],8);
@@ -51,6 +51,14 @@ test('lost USB acknowledgement retransmits identical offset without duplicating 
   f.device.receiveFeatureReport=async id=>{if(!lost&&f.calls.at(-1)?.[0]===0x21){lost=true;throw Error('lost USB ACK');}return original(id);};
   await uploadFirmware(f.device,f.image,f.meta,{sleep:async()=>{}});
   assert.equal(f.calls.filter(x=>x[0]===0x21).length,Math.ceil(f.image.length/57)+1);
+  assert.equal(f.calls.at(-1)[0],0x24);
+});
+test('historical firmware transport is independent from the target updater capability',async()=>{
+  assert.equal(firmwareDowngrade({tag:'v0.1.0-alpha.1',revision:'r0'},'LCT616-DS5 3.18 Pro-dev1 r0 u1-a2'),true);
+  assert.equal(firmwareDowngrade({tag:'v0.1.0-alpha.2',revision:'r0'},'LCT616-DS5 3.18 Pro-dev1 r0 u1-a1'),false);
+  assert.equal(firmwareSupportsUpdate('LCT616-DS5 3.18 Pro-dev1 r0 u1-a1'),true);
+  assert.equal(firmwareSupportsUpdate('LCT616-DS5 3.18H Pro-dev1 r15 u1-a15'),false);
+  const f=fixture();await uploadFirmware(f.device,f.image,{...f.meta,update_protocol:0,transfer_protocol:1});
   assert.equal(f.calls.at(-1)[0],0x24);
 });
 test('cancel or receiver verification failure never activates',async()=>{
