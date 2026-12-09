@@ -12,7 +12,7 @@ export function decodeHostTrace(bytes) {
 export const fields = [
  ['haptics_gain','触觉强度',1,1,2,.05,'float'],
  ['controller_mode','USB 输出模式',12,0,6,1,['DualSense','DualSense Edge','自动识别 DS / Edge','Switch Pro','Switch Pro + USB 麦克风（实验）','Xbox 360 / XInput','Switch 2 Pro（实验，无耳麦音频）']],
- ['polling_rate_mode','DS 模式上报率',10,0,2,1,['250 Hz','500 Hz','实时']],
+ ['polling_rate_mode','DS 模式上报率',10,0,3,1,['250 Hz','500 Hz','实时','1000 Hz (固定)']],
  ['inactive_time','空闲断开（分钟，0 为关闭）',8,0,60],
  ['speaker_volume','扬声器音量',5,0,127],['headset_volume','耳机音量',6,0,127],
  ['speaker_gain','扬声器增益',7,0,7],['audio_buffer_length','音频缓冲深度',11,16,128],
@@ -57,7 +57,7 @@ export function decodeStatus(bytes) {
  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  const result={rssi:v.getInt8(0),battery:bytes[11]===255?null:bytes[11],batteryState:bytes[12],ota:!!(bytes[1]&0x40),extended:false};
  if(bytes.length>=53&&bytes[13]===0xd5&&bytes[14]>=2){
-   Object.assign(result,{extended:true,activeMode:bytes[15],connected:!!bytes[16],reportMode:bytes[17],flags:bytes[18],
+   Object.assign(result,{extended:true,activeMode:bytes[15],connected:!!bytes[16],reportMode:bytes[17],flags:bytes[18],fixed1000Hz:!!(bytes[18]&0x10),
      commands:v.getUint32(19,true),reports:v.getUint32(23,true),micFrames:v.getUint32(27,true),
      input:[...bytes.slice(31,41)],micPeak:v.getUint16(41,true),inputAge:v.getUint32(43,true),
      replies:v.getUint32(47,true),capabilities:bytes[51],saveStatus:bytes[52]});

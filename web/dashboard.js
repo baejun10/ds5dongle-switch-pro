@@ -62,10 +62,14 @@ function modeIdentity(mode,d){
 function mustReconnect(next){
   if(next[12]!==activeMode())return true;
   if(!original)return false;
+  if(diagnostic?.fixed1000Hz&&next[12]<=2&&next[10]!==original[10])return true;
   return [13,14,17,21].some(i=>next[i]!==original[i])||([2,3].includes(next[25])!==[2,3].includes(original[25]));
 }
 function updateSummary(){
   const mode=Number($('controller_mode').value);
+  const fixedRate=$('polling_rate_mode').options[3];
+  fixedRate.disabled=!diagnostic?.fixed1000Hz;
+  fixedRate.title=fixedRate.disabled?'固定 1000 Hz 需要支持此功能的 r19 或更新固件。':'';
   document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.mode)===mode||(Number(b.dataset.mode)===2&&mode<=2)));
   $('mode-note').textContent=mode===6?'独立 Switch 2 Pro 实验协议：输入、体感及 SDL 基础震动转换；静音键映射 C。无耳麦音频，完整 HD Rumble 2 和 Switch 2 主机均未验证。':mode===5?'电脑 XInput + 四通道 USB 音频：前两通道声音，后两通道触觉；普通音频可在音频页转为触觉。音频播放优先于双马达震动，无麦克风。':mode===4?'增加独立 USB 麦克风接口。先在电脑选择此输入设备测试，Switch 2 的复合设备兼容性待实测。':mode===3?'一代 Switch Pro 协议。主机开启有线通信；浏览器普通手柄输入使用标准 0x3F，模拟器可切为完整报告。':'保留 DualSense 原生音频、麦克风、自适应扳机和键鼠功能。';
   if(mode===5&&diagnostic?.extended&&!(diagnostic.capabilities&16))$('mode-note').textContent='当前固件仅提供基础 XInput；四通道音频与音频触觉需要刷入 r5 或更新固件。';
@@ -282,6 +286,7 @@ async function reconnectScan(){
 }
 async function save(forceReconnect=false){
   const next=encode(original,formValues());
+  if(next[10]===3&&!diagnostic?.fixed1000Hz)throw Error('固定 1000 Hz 需要支持此功能的 r19 或更新固件。');
   if([3,4].includes(next[12])&&(!diagnostic?.extended||!(diagnostic.capabilities&1)))throw Error('当前固件缺少 Pro USB 修复，请先更新到 alpha.3 固件。');
   if(next[12]===6&&!(diagnostic?.capabilities&32))throw Error('此固件未提供 Pro 2 实验协议，请先刷入 r5 或更新固件。');
   if(next[12]===5&&!(diagnostic?.capabilities&8))throw Error('当前固件未提供 Xbox / XInput，请先刷入 r4 或更新固件。');

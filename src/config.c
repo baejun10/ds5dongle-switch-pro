@@ -35,8 +35,8 @@ void config_validate(void)
         b->inactive_time = 30;
     if (b->disable_led > 1)
         b->disable_led = 0;
-    if (b->polling_rate_mode > 2)
-        b->polling_rate_mode = 2;
+    if (b->polling_rate_mode > DS_POLL_FIXED_1000_HZ)
+        b->polling_rate_mode = DS_POLL_REALTIME;
     if (b->audio_buffer_length < 16 || b->audio_buffer_length > 128)
         b->audio_buffer_length = 64;
     if (b->controller_mode > 6)
@@ -92,7 +92,7 @@ void config_load(void)
         cfg.speaker_gain      = 2;
         cfg.inactive_time     = 30;
         cfg.disable_led       = 1;     /* auto-off LED after 1 min */
-        cfg.polling_rate_mode = 0;     /* default 250 Hz */
+        cfg.polling_rate_mode = DS_POLL_250_HZ;
         cfg.audio_buffer_length = 64;
         cfg.controller_mode   = 2;     /* Auto */
         cfg.enable_wake       = 0;

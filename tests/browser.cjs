@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
  const page=await browser.newPage({viewport:{width:1200,height:1000}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{
+   localStorage.setItem('ds5-auto-update-check','off');
    const cfg=new Uint8Array(63);cfg[0]=2;new DataView(cfg.buffer).setFloat32(1,1.2,true);cfg[5]=cfg[6]=100;cfg[7]=2;cfg[8]=30;cfg[11]=64;cfg[12]=2;cfg[13]=1;cfg[22]=cfg[23]=cfg[24]=255;cfg[26]=3;cfg[27]=8;
    window.writes=[];
    let profile=0,activeMode=2,saveStatus=0,testPattern=0,testUntil=0;
@@ -18,7 +19,7 @@ const assert=require('node:assert/strict');
        if(id===0xf7)data=new Uint8Array([id,...cfg]);
        if(id===0xf8)data=new Uint8Array([id,...new TextEncoder().encode(window.legacyFirmware?'TEST Pro-dev1':window.traceFirmware?'TEST Pro-dev1 r18':'TEST Pro-dev1 r14')]);
        if(id===0xfc){data=new Uint8Array(64);data[0]=id;data.set([0xc8,1,6,1,1,1,9,1],1);data.set([3,0x91,10],25);}
-       if(id===0xf9){data=new Uint8Array(64);data[0]=id;data[1]=210;data[12]=window.fixtureBattery??80;data[14]=0xd5;data[15]=2;data[16]=activeMode;data[17]=1;data[18]=[3,4].includes(activeMode)?0x30:activeMode===6?9:activeMode===5?0:1;data[19]=1;data[32]=data[33]=data[34]=data[35]=128;data[39]=8;data[52]=window.noXbox?7:window.noPro2?31:window.noMotion?63:127;data[53]=saveStatus;data[54]=0xd9;data[55]=8;data[56]=60;data[58]=1;data[62]=7;data[63]=1;}
+       if(id===0xf9){data=new Uint8Array(64);data[0]=id;data[1]=210;data[12]=window.fixtureBattery??80;data[14]=0xd5;data[15]=2;data[16]=activeMode;data[17]=1;data[18]=[3,4].includes(activeMode)?0x30:activeMode===6?9:activeMode===5?0:1;data[19]=window.fixedFirmware?0x11:1;data[32]=data[33]=data[34]=data[35]=128;data[39]=8;data[52]=window.noXbox?7:window.noPro2?31:window.noMotion?63:127;data[53]=saveStatus;data[54]=0xd9;data[55]=8;data[56]=60;data[58]=1;data[62]=7;data[63]=1;}
        if(id===0xfa){
          data=new Uint8Array(64);data[0]=id;data[1]=0xa8;data[2]=1;
          const remaining=Math.max(0,testUntil-Date.now());data[3]=55|(remaining?8:0);data[4]=0x30;data[5]=remaining?testPattern:0;
@@ -67,6 +68,24 @@ const assert=require('node:assert/strict');
  await page.goto(process.env.TEST_URL||'http://127.0.0.1:8765');
  await page.waitForFunction(()=>!document.getElementById('save').disabled);
  assert.equal(await page.evaluate(()=>window.hidFilters),undefined);
+ assert.equal(await page.locator('#polling_rate_mode option[value="3"]').evaluate(option=>option.disabled),true);
+ await page.evaluate(()=>{window.fixedFirmware=true;});
+ await page.locator('#refresh').click();
+ await page.waitForFunction(()=>!document.getElementById('save').disabled);
+ assert.equal(await page.locator('#polling_rate_mode option[value="3"]').evaluate(option=>option.disabled),false);
+ await page.locator('#polling_rate_mode').selectOption('3');
+ await page.locator('#save').click();
+ await page.waitForFunction(()=>document.getElementById('notice-title').textContent==='模式已应用');
+ assert.equal(await page.locator('#polling_rate_mode').inputValue(),'3');
+ let pollWrites=await page.evaluate(()=>window.writes);
+ assert.deepEqual(pollWrites.map(write=>write.data[0]),[1,2,3]);
+ assert.equal(pollWrites[0].data[11],3);
+ await page.locator('#polling_rate_mode').selectOption('0');
+ await page.locator('#save').click();
+ await page.waitForFunction(()=>window.writes.length>=6&&!document.getElementById('save').disabled);
+ pollWrites=await page.evaluate(()=>window.writes);
+ assert.deepEqual(pollWrites.slice(3).map(write=>write.data[0]),[1,2,3]);
+ await page.evaluate(()=>{window.fixedFirmware=false;window.writes=[];});
  await page.getByRole('button',{name:'切换接收器',exact:true}).click();
  await page.waitForFunction(()=>!document.getElementById('save').disabled);
  assert.equal(await page.locator('#disconnect-reason').innerText(),'蓝牙连接超时');

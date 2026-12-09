@@ -371,6 +371,7 @@ static void on_hid_state(enum bt_hid_host_state state)
             neutral[2] = 0x7F; /* RX center */
             neutral[3] = 0x7F; /* RY center */
             neutral[7] = DS5_DPAD_NONE; /* D-pad neutral */
+            neutral[32] = neutral[36] = 0x80; /* Both touch contacts inactive. */
             usb_gamepad_send_raw_input(neutral);
             usb_gamepad_on_bt_disconnect();
         }

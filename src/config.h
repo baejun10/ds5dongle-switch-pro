@@ -4,6 +4,13 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+enum ds_polling_mode {
+    DS_POLL_250_HZ = 0,
+    DS_POLL_500_HZ = 1,
+    DS_POLL_REALTIME = 2,
+    DS_POLL_FIXED_1000_HZ = 3,
+};
+
 /*
  * Configuration body — layout-compatible with DS5Dongle's Config_body
  * for potential companion-app interoperability.  Audio-related fields
@@ -17,7 +24,7 @@ struct __attribute__((packed)) config_body {
     uint8_t speaker_gain;         /* [0,7]      — speaker gain (SpeakerCompPreGain) */
     uint8_t inactive_time;        /* [0,60] min  (0 = disable) */
     uint8_t disable_led;          /* bool */
-    uint8_t polling_rate_mode;    /* 0: 250Hz, 1: 500Hz, 2: real-time */
+    uint8_t polling_rate_mode;    /* enum ds_polling_mode */
     uint8_t audio_buffer_length;  /* [16,127]   — controller audio buffer depth */
     uint8_t controller_mode;      /* 0: DS5, 1: DSE, 2: Auto, 3: Pro, 4: Pro+USB mic, 5: Xbox+audio, 6: Pro2 */
     uint8_t enable_usb_sn;        /* bool */

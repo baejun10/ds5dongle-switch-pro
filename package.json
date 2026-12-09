@@ -1,6 +1,6 @@
 {
   "name": "ds5dongle-switch-pro",
-  "version": "0.1.0-alpha.18",
+  "version": "0.1.0-alpha.19",
   "private": true,
   "scripts": {
     "test": "node --test tests/web.test.mjs tests/updates.test.mjs",

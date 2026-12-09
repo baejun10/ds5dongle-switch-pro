@@ -854,6 +854,18 @@ static USB_NOCACHE_RAM_SECTION uint8_t kbd_buf[USB_KBD_EP_MPS];
 
 static volatile uint8_t pending_payload[DS5_USB_INPUT_PAYLOAD_LEN];
 static volatile bool    pending_active = false;
+static bool ds_fixed_1000_hz;
+static ATTR_TCM_CONST_SECTION const uint8_t ds_neutral_payload[DS5_USB_INPUT_PAYLOAD_LEN] = {
+    [0] = 127, [1] = 127, [2] = 127, [3] = 127,
+    [DS5_DPAD_BYTE] = DS5_DPAD_NONE,
+    [32] = 0x80, [36] = 0x80, /* Both touch contacts inactive. */
+};
+
+static inline bool ds_fixed_input_stream(void)
+{
+    return ds_fixed_1000_hz && !current_switch_mode && !current_pro2_mode &&
+           !current_xbox_mode;
+}
 
 ATTR_TCM_SECTION
 static void try_send_pending(void)
@@ -873,7 +885,7 @@ static void try_send_pending(void)
         }
         return;
     }
-    if (!pending_active || !usb_configured || ep_in_busy)
+    if ((!pending_active && !ds_fixed_input_stream()) || !usb_configured || ep_in_busy)
          return;
     if (current_xbox_mode) {
         xbox_input((const uint8_t *)pending_payload, usb_in_buf);
@@ -883,7 +895,9 @@ static void try_send_pending(void)
         return;
     }
     usb_in_buf[0] = DS5_USB_REPORT_ID_INPUT;
-    memcpy(usb_in_buf + 1, (const void *)pending_payload,
+    /* The 1 ms interrupt endpoint paces submissions. The completion handler
+     * rearms it with the newest Bluetooth state, or neutral before pairing. */
+    memcpy(usb_in_buf + 1, pending_active ? (const void *)pending_payload : ds_neutral_payload,
            DS5_USB_INPUT_PAYLOAD_LEN);
     ep_in_busy = true;
     int ret = usbd_ep_start_write(0, USB_GAMEPAD_EP_IN, usb_in_buf, 64);
@@ -931,6 +945,8 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
             memcpy((void *)pending_payload,neutral,63);
             pending_active=true; try_send_pending();
         }
+        if (ds_fixed_input_stream())
+            try_send_pending();
         LOG_INF("[USB-EVT] CONFIGURED — host enumeration complete!\n");
         if (hook_configured)
             hook_configured();
@@ -978,6 +994,8 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         LOG_INF("[USB-EVT] RESUME\n");
         if (hook_resume)
             hook_resume();
+        if (ds_fixed_input_stream())
+            try_send_pending();
         break;
     case USBD_EVENT_CONNECTED:
         LOG_INF("[USB-EVT] CONNECTED (VBUS detected)\n");
@@ -1021,6 +1039,11 @@ void usb_gamepad_process_deferred(void)
 {
     if(firmware_update_process()) { usb_gamepad_reboot();return; }
     if(firmware_update_busy())return;
+    if (ds_fixed_input_stream() && usb_configured && !ep_in_busy) {
+        taskENTER_CRITICAL();
+        try_send_pending();
+        taskEXIT_CRITICAL();
+    }
     if((current_switch_mode || current_pro2_mode) && usb_configured && host_trace.bytes[3] &&
        host_trace_due(&host_trace,(uint32_t)(bflb_mtimer_get_time_us()/1000))) {
         uint8_t snapshot[HOST_TRACE_SIZE];
@@ -1385,18 +1408,21 @@ void usb_gamepad_set_suspend_hooks(void (*on_suspend)(void),
 void usb_gamepad_set_polling_rate(uint8_t mode)
 {
     uint8_t interval;
+    ds_fixed_1000_hz = mode == DS_POLL_FIXED_1000_HZ;
 #ifdef FORCE_FS_MODE
     /* FS: bInterval = N ms (linear), USB polls 2x target for headroom */
     switch (mode) {
-    case 0:  interval = 2; break;  /* FS 2ms = 500Hz USB → ~250Hz effective */
-    case 1:  interval = 1; break;  /* FS 1ms = 1000Hz USB → ~500Hz effective */
+    case DS_POLL_250_HZ:        interval = 2; break;
+    case DS_POLL_500_HZ:
+    case DS_POLL_FIXED_1000_HZ: interval = 1; break;
     default: interval = 1; break;  /* FS 1ms = 1000Hz USB (BT-limited ~750Hz) */
     }
 #else
     /* HS: bInterval = 2^(N-1) microframes */
     switch (mode) {
-    case 0:  interval = 5; break;  /* HS 2^4=16µf = 2ms → 500Hz, effective ~250Hz */
-    case 1:  interval = 4; break;  /* HS 2^3=8µf  = 1ms → 1000Hz, effective ~500Hz */
+    case DS_POLL_250_HZ:        interval = 5; break;
+    case DS_POLL_500_HZ:
+    case DS_POLL_FIXED_1000_HZ: interval = 4; break; /* 8 microframes = 1 ms. */
     default: interval = 3; break;  /* HS 2^2=4µf  = 0.5ms → 2000Hz, effective ~750Hz */
     }
 #endif
@@ -1625,10 +1651,10 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             *len  = 1 + cfg_len;
             LOG_INF("[USB] GET_REPORT(0xF7) → config %u bytes\n", cfg_len);
         } else if (report_id == 0xF8) {
-            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r18");
+            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r19");
             if (ver_len > FEATURE_DATA_MAX)
                 ver_len = FEATURE_DATA_MAX;
-            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r18", ver_len);
+            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r19", ver_len);
             *data = feature_resp_buf;
             *len  = 1 + ver_len;
             LOG_INF("[USB] GET_REPORT(0xF8) → firmware version\n");
@@ -1656,7 +1682,8 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             feature_resp_buf[18] = current_pro2_mode ? pro2.mode : current_switch_mode ? pro.mode : current_xbox_mode ? 0 : 1;
             feature_resp_buf[19] = (usb_configured ? 1 : 0) |
                 (usb_audio_mic_is_active() ? 2 : 0) | (audio_mic_active() ? 4 : 0) |
-                (current_switch_mode && pro.vibration ? 8 : 0);
+                (current_switch_mode && pro.vibration ? 8 : 0) |
+                0x10; /* Firmware accepts the fixed 1000 Hz DS profile. */
             ds5_write_le32(feature_resp_buf+20, pro_output_count);
             ds5_write_le32(feature_resp_buf+24, input_sent_count);
             ds5_write_le32(feature_resp_buf+28, audio_mic_frame_count());
@@ -1801,7 +1828,9 @@ void usbd_hid_set_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             config_set(payload + 1, payload_len - 1);
             config_save_status = 0;
             audio_set_mic_active(usb_audio_mic_is_active());
-            usb_gamepad_set_polling_rate(config_get()->polling_rate_mode);
+            /* Enter or leave the fixed stream only after USB re-enumerates. */
+            if (!ds_fixed_1000_hz && config_polling_mode() != DS_POLL_FIXED_1000_HZ)
+                usb_gamepad_set_polling_rate(config_polling_mode());
             if (config_get()->lock_volume)
                 state_mgr_restore_config_volume();
             LOG_INF("[USB] CMD 0x01: config updated\n");
